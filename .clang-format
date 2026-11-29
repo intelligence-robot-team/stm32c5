@@ -1,0 +1,41 @@
+---
+# ========== 本 STM32 工程自定义代码的 clang-format 配置 ==========
+# 贴合现状：Tab 缩进 + K&R 同行大括号 + 100 列
+# 仅作用于 Driver/ Motor/ Math/ Task/（HAL/FreeRTOS/CubeMX 生成代码在 .clang-format-ignore 中排除）
+BasedOnStyle: Microsoft
+Language: Cpp
+
+# ---------- 缩进与行宽 ----------
+IndentWidth: 4
+ContinuationIndentWidth: 4
+ColumnLimit: 100               # 100 列，避免过多回折
+TabWidth: 4
+UseTab: ForIndentation          # Tab 做缩进、空格做对齐（贴合现有 Tab 代码）
+
+# ---------- 指针与引用 ----------
+PointerAlignment: Right         # int *p
+ReferenceAlignment: Pointer
+DerivePointerAlignment: false
+
+# ---------- 大括号：K&R 同行 ----------
+BreakBeforeBraces: Attach       # int f()    （贴合自定义函数多数写法）
+
+# ---------- 短语句（保留单行 if/循环） ----------
+AllowShortFunctionsOnASingleLine: None
+AllowShortIfStatementsOnASingleLine: WithoutElse
+AllowShortLoopsOnASingleLine: true
+AllowShortBlocksOnASingleLine: Empty
+
+# ---------- 注释 ----------
+AlignTrailingComments: true
+ReflowComments: false
+
+# ---------- 对齐（关闭，避免大批量重排） ----------
+AlignConsecutiveAssignments: false
+AlignConsecutiveMacros: false
+
+# ---------- include ----------
+SortIncludes: Never
+IncludeBlocks: Preserve
+
+---
