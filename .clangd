@@ -1,0 +1,14 @@
+# clangd 项目配置（叠加在 .vscode/settings.json 的 clangd.arguments 之上）
+#
+# 关掉 Include Cleaner 的「未使用头文件」提示：
+#   main.c 里 #include "main.h" 会被报 clang(unused-includes)，因为 main.h 只有两个
+#   include、不声明任何符号（CubeMX 的生成写法）。点「修复」删掉这行没意义：重生成会回来，
+#   而且偏离 CubeMX 约定。所以抑制这一条提示。
+#
+# 注：clangd 18.1.7 的 If 块只支持 PathMatch/PathExclude，不支持嵌套 Diagnostics，
+#     做不到「只对 generated/ 关闭」，因此这里是全局关闭该单条提示，
+#     其它诊断（类型错误、未声明符号等）不受影响。
+#
+# 想恢复：删除本文件，或把 Suppress 改成 []
+Diagnostics:
+  Suppress: ['unused-includes']

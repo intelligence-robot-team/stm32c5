@@ -1,0 +1,46 @@
+{
+    // =====================================================================
+    // 构建任务：被 launch.json 的 preLaunchTask 调用（任务名 "build"）
+    // 也可以在 终端 → 运行任务 里手动跑
+    // =====================================================================
+    "version": "2.0.0",
+    "tasks": [
+        {
+            "label": "build",
+            "type": "shell",
+            "command": "cmake --build --preset debug_GCC_STM32C593RGT6",
+            "options": {
+                "cwd": "${workspaceFolder}/Robot_Chassis_Arm_cmake"
+            },
+            "group": {
+                "kind": "build",
+                "isDefault": true
+            },
+            "problemMatcher": [],
+            "presentation": {
+                "reveal": "silent",
+                "clear": true
+            }
+        },
+        {
+            // 改了 CMakeLists / 换了 preset 时才需要跑一次
+            "label": "configure",
+            "type": "shell",
+            "command": "cmake --preset debug_GCC_STM32C593RGT6",
+            "options": {
+                "cwd": "${workspaceFolder}/Robot_Chassis_Arm_cmake"
+            },
+            "problemMatcher": []
+        },
+        {
+            // 看固件占多少 Flash / RAM（text / data / bss）
+            "label": "size",
+            "type": "shell",
+            "command": "arm-none-eabi-size build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf",
+            "options": {
+                "cwd": "${workspaceFolder}/Robot_Chassis_Arm_cmake"
+            },
+            "problemMatcher": []
+        }
+    ]
+}
