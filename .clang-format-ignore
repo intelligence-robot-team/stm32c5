@@ -1,0 +1,77 @@
+# =============================================================================
+# clang-format 忽略清单（黑名单）
+#
+# 范围与语法：与根目录 .clang-format 同级，路径相对工作区根。
+#   ⚠ clang-format 的 * 不跨目录、** 不是通配符（18.1.7 实测），
+#     所以每个目录都要按「层数」逐级展开，见下方各段。
+#
+# 策略：把当前仓库里已存在的文件全部列入忽略——它们要么是 CubeMX 生成物，
+#       要么是 CMSIS pack 的 vendor 代码；格式化它们没有意义（重生成会冲掉），
+#       只会产生无意义的巨大 diff。
+#
+# 自己写的代码不用改本文件：放进
+#   Robot_Chassis_Arm_cmake/{app,module,device,platform,bsp}/
+#   Robot_Chassis_Arm_cmake/cmake/user.cmake
+# 都不在下列清单内，会自动被格式化。
+#
+# 维护：CubeMX 若新增更深层的目录，需在对应段补一行更长的 */* 链。
+# =============================================================================
+
+# ---------- vendor 源码：CMSIS pack ----------
+# arch/cmsis/... 最深 7 层（含文件名）
+Robot_Chassis_Arm_cmake/arch/*
+Robot_Chassis_Arm_cmake/arch/*/*
+Robot_Chassis_Arm_cmake/arch/*/*/*
+Robot_Chassis_Arm_cmake/arch/*/*/*/*
+Robot_Chassis_Arm_cmake/arch/*/*/*/*/*
+Robot_Chassis_Arm_cmake/arch/*/*/*/*/*/*
+Robot_Chassis_Arm_cmake/arch/*/*/*/*/*/*/*
+
+# middleware/freertos/... 最深 6 层
+Robot_Chassis_Arm_cmake/middleware/*
+Robot_Chassis_Arm_cmake/middleware/*/*
+Robot_Chassis_Arm_cmake/middleware/*/*/*
+Robot_Chassis_Arm_cmake/middleware/*/*/*/*
+Robot_Chassis_Arm_cmake/middleware/*/*/*/*/*
+Robot_Chassis_Arm_cmake/middleware/*/*/*/*/*/*
+
+# stm32c5xx_dfp/... 最深 5 层
+Robot_Chassis_Arm_cmake/stm32c5xx_dfp/*
+Robot_Chassis_Arm_cmake/stm32c5xx_dfp/*/*
+Robot_Chassis_Arm_cmake/stm32c5xx_dfp/*/*/*
+Robot_Chassis_Arm_cmake/stm32c5xx_dfp/*/*/*/*
+Robot_Chassis_Arm_cmake/stm32c5xx_dfp/*/*/*/*/*
+
+# stm32c5xx_drivers/... 最深 3 层
+Robot_Chassis_Arm_cmake/stm32c5xx_drivers/*
+Robot_Chassis_Arm_cmake/stm32c5xx_drivers/*/*
+Robot_Chassis_Arm_cmake/stm32c5xx_drivers/*/*/*
+
+# utilities/... 最深 2 层
+Robot_Chassis_Arm_cmake/utilities/*
+Robot_Chassis_Arm_cmake/utilities/*/*
+
+# ---------- CubeMX 生成物 ----------
+# generated/... 最深 2 层
+Robot_Chassis_Arm_cmake/generated/*
+Robot_Chassis_Arm_cmake/generated/*/*
+
+# cmake/... 1 层
+Robot_Chassis_Arm_cmake/cmake/*
+
+# 工程根生成文件
+Robot_Chassis_Arm_cmake/main.c
+Robot_Chassis_Arm_cmake/main.h
+Robot_Chassis_Arm_cmake/CMakeLists.txt
+Robot_Chassis_Arm_cmake/CMakePresets.json
+
+# ---------- RTE 板级文件（startup / system / 链接脚本 / RTE_Components.h） ----------
+Robot_Chassis_Arm_cmake/user_modifiable/*
+Robot_Chassis_Arm_cmake/user_modifiable/*/*
+Robot_Chassis_Arm_cmake/user_modifiable/*/*/*
+
+# ---------- 构建产物 ----------
+Robot_Chassis_Arm_cmake/build/*
+Robot_Chassis_Arm_cmake/build/*/*
+Robot_Chassis_Arm_cmake/build/*/*/*
+Robot_Chassis_Arm_cmake/build/*/*/*/*

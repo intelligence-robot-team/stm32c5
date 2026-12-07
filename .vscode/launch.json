@@ -1,0 +1,34 @@
+{
+    // =====================================================================
+    // EmberProbe 烧录 / 调试配置
+    //
+    // 探针、调试器脚本（interface/stlink.cfg）、目标脚本（stm32c5x.cfg）
+    // 不在这里配置 —— 用左侧 EmberProbe 侧栏选一次，插件按工作区记住。
+    // EmberProbe 自带的 OpenOCD 已打 STM32C5 补丁，不要改 emberprobe.openocdPath。
+    // =====================================================================
+    "version": "0.2.0",
+    "configurations": [
+        {
+            // 日常用这个：编译 → 整片擦除写入校验 → 复位 → 停在 main
+            "type": "emberprobe",
+            "request": "launch",
+            "name": "EmberProbe: 烧录并调试",
+            "executable": "${workspaceFolder}/Robot_Chassis_Arm_cmake/build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf",
+            "cwd": "${workspaceFolder}/Robot_Chassis_Arm_cmake",
+            "runToEntryPoint": "main",
+            "preLaunchTask": "build"
+            // "rtos": "FreeRTOS"   ← 现在别开：固件还没启动调度器，
+            //                        uxTopUsedPriority 等符号被 --gc-sections 回收，
+            //                        开了也看不到任务面板。等 app 层 vTaskStartScheduler()
+            //                        跑起来后再加这一行（见 项目文档/待确认问题.md S-1）
+        },
+        {
+            // 板子已经在跑，只想挂调试器看现场：不写 Flash、不复位
+            "type": "emberprobe",
+            "request": "attach",
+            "name": "EmberProbe: 附加到运行中的目标",
+            "executable": "${workspaceFolder}/Robot_Chassis_Arm_cmake/build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf",
+            "cwd": "${workspaceFolder}/Robot_Chassis_Arm_cmake"
+        }
+    ]
+}
