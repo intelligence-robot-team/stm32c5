@@ -1,19 +1,24 @@
-# 项目文档索引
+﻿# 项目文档索引
 
-STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯一来源，原始 v0.1 方案（原 `初步方案.md`）已拆分为下列文档，归档入口见 [`方案归档/`](../方案归档/README.md)。
+STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯一来源，原始方案已拆分为下列专题文档。待决定与验证事项统一记录在 [待确认问题.md](待确认问题.md)。
 
 ## 文档职责
 
 | 文档 | 内容 | 什么时候改 |
 |---|---|---|
-| [代码架构.md](代码架构.md) | 分层、目录、对象模型、数据结构、启动流程、Platform 取舍、与 skill.md 的偏离 | 分层或接口变化时 |
+| [面向对象架构.md](面向对象架构.md) | 分层、依赖规则、C 语言 OOP 规范、错误码、接收解析模型 | 架构规则或设备编码范式变化时 |
+| [代码架构.md](代码架构.md) | 分层、目录、对象模型、数据结构、启动流程、硬件访问与 BSP、后续模块设计 | 分层或接口变化时 |
 | [外设及硬件映射.md](外设及硬件映射.md) | CubeMX 已配外设、板级映射表、占位项、资源冲突、重生成注意事项 | 原理图到位、改 .ioc2 时 |
+| [电机协议_ZDT_X.md](电机协议_ZDT_X.md) | 张大头 Emm / X 双固件帧格式、应答格式、CAN 映射、单位换算 | 协议核对或换驱动器时 |
+| [电机设计_当前实现.md](电机设计_当前实现.md) | 电机 device 层当前代码结构与接收/读取流程 | 电机 device 接口或实现变化时 |
+| [IMU协议_ATK.md](IMU协议_ATK.md) | 正点原子陀螺仪的帧格式、校验算法、参考实现差异、待确认项 | 型号或协议核对后 |
+| [IMU双缓冲实现.md](IMU双缓冲实现.md) | UART DMA + IDLE 收帧、原始帧双缓冲、读时解析、并发分析 | IMU 接收或缓冲实现调整时 |
+| [PubSub设计.md](PubSub设计.md) | 通用发布订阅模块的数据结构、FreeRTOS API、并发、内存与项目用法 | PubSub 接口或策略变化时 |
 | [电机协议_ZDT_X.md](电机协议_ZDT_X.md) | 张大头 X 固件帧格式、应答格式、CAN 映射推导、单位换算 | 协议核对或换驱动器时 |
 | [FreeRTOS_CLI.md](FreeRTOS_CLI.md) | FreeRTOS-Plus-CLI 组件：来源、数据结构与 API、配置宏、依赖、接入清单、注意事项 | 接入 CLI 或升级组件时 |
 | [待确认问题.md](待确认问题.md) | 未定项，按 P/H/S 编号，含影响面与当前处理方式 | 每次确认或推翻一条时 |
 | [项目开发环境配置.md](项目开发环境配置.md) | 工具链版本与路径、编译命令、clangd/格式化配置、插件清单、已知环境问题 | 换机器、升级工具链、改构建配置时 |
-| [工程文件架构.md](../工程文件架构.md) | 目录树、五类文件（pack/generated/project_file/RTE/user_code）、实际编译的 43 个源文件、同名文件谁生效、改动守则 | 加目录、重生成工程、找不到文件在哪时 |
-| [修改日志.md](修改日志.md) | 每次变更的文件、原因、影响 | 每次改代码或改文档时 |
+| [待确认问题.md](待确认问题.md) | 已确认决策、待决定问题、实现修正约束与台架验证清单 | 每次确认、推翻或验证一条时 |
 
 ## 状态标记
 
@@ -24,16 +29,21 @@ STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯
 | `[待实现]` | 只有设计，没有代码 |
 | `[待确认]` | 缺少信息，不能擅自假设 |
 
-## 当前基线（2026-11-27）
+## 当前基线（2026-12-19）
 
-- **工程里没有用户代码**：只有 CubeMX 生成脚手架，`main.c` 仍是 `mx_system_init()` + 空 `while(1)`。
-- 构建：`cmake --build --preset debug_GCC_STM32C593RGT6` 通过，`text 18408 B / data 96 B / bss 2816 B`。
-- 本目录的架构、对象模型、协议解析均为**设计**，尚未实现；确认硬件与协议后按 [代码架构.md](代码架构.md) 第 12 节实施。
-- 目前唯一的非文档改动是根目录 `.gitignore`（按提交策略重写，不涉及代码）。
+- 代码根目录已按层编号：`1_app/`、`2_service/`、`3_device/`、`4_bsp/`、`5_common/`；**不设 `module` 层**，原先的整合类模块（运动学等）并入 `2_service/`；不设 `platform` 层。
+- `5_common/` 已分层：`error/`（`error_code.h`，6 个通用错误码）、`general/`（与项目无关的通用模块，现有 `container_of.h`）、`specific/`（项目专用公共模块）、`algorithm/`（通用算法）、`message/`（项目消息）；`cmake/user.cmake` 按子目录分别加 include 路径。
+- `3_device/motor/` 已实现并编译通过：`Motor` 基类（`SetSpeed`/`RequestPosition`/`ReadPosition` 全返回 `error_code_t`）、`Motor_CAN` 中间类（总线 + 公共发送 `Motor_CAN_SendFrame`）、Emm/X 协议子类（单槽原始帧缓存 `rx_frame[7]` + `rx_frame_new`，中断侧 `OnRxFrame` 只校验并存帧，`ReadPosition` 读时解析并更新基类缓存 `position_rev`/`position_valid`）。
+- `3_device/imu/` 已实现并编译通过：`IMU` 基类（`GetAngle`/`SetAngle` 返回 `error_code_t`）、`Imu_ATK` 子类（双缓冲保存 11 字节**原始姿态帧** `rx_frame[2][11]`，中断侧 `Imu_ATK_OnRx` 只拆帧/校验/写槽并置 `new_frame_pending`，读取时交换下标并解析 int16 角度，缓存到 `raw_deg`/`raw_valid`，再叠加 `offset_deg` 并 wrap）。
+- 设备层规则：Ops 只放任务侧运行时多态接口（不含 `Init`、不含中断入口）；`Init` 按类链式调用；中断入口是子类公开函数、由 BSP 调用；CubeMX 生成时钟/引脚/外设基础配置/DMA/NVIC/IRQHandler，device `Init` 只用传入句柄做运行期动作（启动总线/启动 ToIdle DMA）。
+- `4_bsp/`（`board_init.c`、`board_config.h`、`board_callback.c`）、`1_app/` 业务代码、`2_service/` 业务服务仍待实现；`main.c` 仍为 `mx_system_init()` 后空循环。
+- 电机链路已定为 FDCAN2 经典 CAN 1 Mbps、扩展帧 ID；`Motor_CAN_Init` 只调用 `HAL_FDCAN_Start()`（CubeMX 生成配置）。CAN1 规划为 CAN FD 且与电机总线物理独立，参数和树莓派桥接协议仍待定。
+- Emm_V5.0 为当前电机固件默认值，并保留 X 固件实现分支。IMU UART/型号待原理图确认。
+- 已通过构建验证：`cmake --build build/debug_GCC_STM32C593RGT6`。
 
 ## 维护约定
 
-1. 改代码必须同时改 [修改日志.md](修改日志.md)，写明文件与原因。
+1. 改动的理由写进对应文档的变更记录，不另设总日志。
 2. 任何新增的"不知道"，先写进 [待确认问题.md](待确认问题.md) 再写代码，不允许在代码里用魔法数字代替。
-3. 只有 `bsp/board_init.c` 与 `bsp/board_config.h` 允许出现"哪个轮子挂哪个地址"这类板级信息。
+3. 只有 `4_bsp/board_init.c` 与 `4_bsp/board_config.h` 允许出现"哪个轮子挂哪个地址"这类板级信息。
 4. `generated/` 下的文件都会被 CubeMX 覆盖，改动必须在 [外设及硬件映射.md](外设及硬件映射.md) 的"重生成检查清单"里登记。

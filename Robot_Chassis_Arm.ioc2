@@ -580,8 +580,47 @@
 "File: .settings/dma.store.json" = """
 {
   "version": 2,
-  "resourcesAllocations": [],
-  "resourcesNeeds": [],
+  "resourcesAllocations": [
+    {
+      "resourceId": "LPDMA1_CH0",
+      "componentId": "STMicroelectronics::Device:STM32CubeMX2 Config:UART",
+      "parentResourceId": "USART2",
+      "queryId": "USART2",
+      "requestId": "usart2_rx_dma",
+      "needId": "edbca811-d6a7-47ac-8d90-34d4e5e60e7e",
+      "needType": "need.dma.channels",
+      "selector": "RX",
+      "entity": "dma.channel",
+      "swProjectURI": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+      "swInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9"
+    }
+  ],
+  "resourcesNeeds": [
+    {
+      "needType": "need.dma.channels",
+      "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+      "componentId": "STMicroelectronics::Device:STM32CubeMX2 Config:UART",
+      "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+      "selector": "RX",
+      "id": "edbca811-d6a7-47ac-8d90-34d4e5e60e7e",
+      "owner": "USART2",
+      "constraints": {
+        "direction": {
+          "const": "PERIPH_TO_MEMORY"
+        },
+        "src_inc": {
+          "default": "FIXED"
+        },
+        "dest_inc": {
+          "default": "INCREMENTED"
+        },
+        "dest_data_width": {
+          "default": "BYTE"
+        }
+      },
+      "propertyPath": ""
+    }
+  ],
   "resourceReservations": []
 }"""
 "File: .settings/envModelStore.store.json" = """
@@ -599,7 +638,7 @@
     },
     "HAL_CORTEX_PROJECT_USE_HAL": {
       "name": "HAL_CORTEX_PROJECT_USE_HAL",
-      "value": 4,
+      "value": 7,
       "originator": "sw-config-semaphore"
     },
     "HAL_ICACHE_CORE_ENABLED": {
@@ -666,6 +705,11 @@
       "name": "HAL_FLASH_PROJECT_USE_HAL",
       "value": 1,
       "originator": "sw-config-semaphore"
+    },
+    "HAL_DMA_PROJECT_USE_HAL": {
+      "name": "HAL_DMA_PROJECT_USE_HAL",
+      "value": 1,
+      "originator": "sw-config-semaphore"
     }
   }
 }"""
@@ -713,7 +757,7 @@
   "export": {
     "configurations": {
       "CMake": {
-        "outputPath": "Robot_Chassis_Arm_cmake",
+        "outputPath": "D:/Project/stm32c5/Robot_Chassis_Arm_cmake",
         "toolchain": "GCC",
         "buildProfile": "Debug",
         "exportSource": "include-packs-from-local",
@@ -793,6 +837,27 @@
           "priority": 0,
           "subpriority": 0,
           "used": true
+        },
+        {
+          "id": 96,
+          "name": "FDCAN2_IT0",
+          "priority": 0,
+          "subpriority": 0,
+          "used": true
+        },
+        {
+          "id": 33,
+          "name": "LPDMA1_CH0",
+          "priority": 0,
+          "subpriority": 0,
+          "used": true
+        },
+        {
+          "id": 62,
+          "name": "USART2",
+          "priority": 0,
+          "subpriority": 0,
+          "used": true
         }
       ],
       "needs": [
@@ -800,6 +865,21 @@
           "needId": "0680f3c1-3e96-4c19-8dd8-c6bee30bff7d",
           "destination": "TIM6",
           "owner": "TIM6"
+        },
+        {
+          "needId": "7cbae404-259a-4890-8ff7-742f825a3d79",
+          "destination": "FDCAN2_IT0",
+          "owner": "FDCAN2"
+        },
+        {
+          "needId": "b31b7412-8efa-44f1-ac19-fd358d0ec872",
+          "destination": "LPDMA1_CH0",
+          "owner": "LPDMA1_CH0"
+        },
+        {
+          "needId": "2ef51ced-6b41-44ad-9b2d-f309246517ae",
+          "destination": "USART2",
+          "owner": "USART2"
         }
       ]
     }
@@ -813,6 +893,36 @@
       "selector": "GLOBAL",
       "id": "0680f3c1-3e96-4c19-8dd8-c6bee30bff7d",
       "owner": "TIM6",
+      "propertyPath": ""
+    },
+    {
+      "needType": "need.interrupt.lines",
+      "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+      "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:FDCAN@2.1.0#HAL CORE GPIO Init and FDCAN",
+      "componentInstanceId": "8c848d77-f14d-4f75-8eea-c9b8993f65b1",
+      "selector": "IT0",
+      "id": "7cbae404-259a-4890-8ff7-742f825a3d79",
+      "owner": "FDCAN2",
+      "propertyPath": ""
+    },
+    {
+      "needType": "need.interrupt.lines",
+      "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+      "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32 LL:DMA@2.1.0#LL",
+      "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+      "selector": "*",
+      "id": "b31b7412-8efa-44f1-ac19-fd358d0ec872",
+      "owner": "LPDMA1_CH0",
+      "propertyPath": ""
+    },
+    {
+      "needType": "need.interrupt.lines",
+      "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+      "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:UART@2.1.0#HAL CORE GPIO DMA Init and UART",
+      "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+      "selector": "*",
+      "id": "2ef51ced-6b41-44ad-9b2d-f309246517ae",
+      "owner": "USART2",
       "propertyPath": ""
     }
   ],
@@ -1546,31 +1656,31 @@ solution:
     - pack: STMicroelectronics::syscalls@2.0.0
 """
 "File: STM32C593RGT6_project/.settings/hw-composition.store.json" = """
-{\r
-  "name": "STM32C593RGT6_project",\r
-  "boards": [\r
-    {\r
-      "type": "VIRTUAL",\r
-      "mcuUID": "STMicroelectronics.stm32c5xx_dfp.2.1.0$STMicroelectronics:13::STM32C593RGT6",\r
-      "uid": "5bc36631-0504-453f-9dd1-b183bd7a9c7f"\r
-    }\r
-  ],\r
-  "version": 3,\r
-  "constraints": []\r
+{\r\r
+  "name": "STM32C593RGT6_project",\r\r
+  "boards": [\r\r
+    {\r\r
+      "type": "VIRTUAL",\r\r
+      "mcuUID": "STMicroelectronics.stm32c5xx_dfp.2.1.0$STMicroelectronics:13::STM32C593RGT6",\r\r
+      "uid": "5bc36631-0504-453f-9dd1-b183bd7a9c7f"\r\r
+    }\r\r
+  ],\r\r
+  "version": 3,\r\r
+  "constraints": []\r\r
 }"""
 "File: STM32C593RGT6_project/STM32C593RGT6_project.hw" = '""'
 "File: STM32C593RGT6_project/project.cube" = """
-{\r
-  "traits": [\r
-    {\r
-      "files": [\r
-        "STM32C593RGT6_project.hw"\r
-      ],\r
-      "name": "hardware",\r
-      "id": "bf7717e6-07f3-4848-a074-f936711d9523"\r
-    }\r
-  ],\r
-  "children": []\r
+{\r\r
+  "traits": [\r\r
+    {\r\r
+      "files": [\r\r
+        "STM32C593RGT6_project.hw"\r\r
+      ],\r\r
+      "name": "hardware",\r\r
+      "id": "bf7717e6-07f3-4848-a074-f936711d9523"\r\r
+    }\r\r
+  ],\r\r
+  "children": []\r\r
 }"""
 "File: project.cube" = """
 {
@@ -2477,7 +2587,7 @@ solution:
                 "user_data": false,
                 "get_last_errors": false,
                 "clk_enable_model": "HAL_CLK_ENABLE_NO",
-                "use_hal_uart_dma": false
+                "use_hal_uart_dma": true
               },
               "usart_feature": {
                 "use_register_callback": false,
@@ -3196,7 +3306,7 @@ solution:
               },
               "basic": {
                 "mode": "NORMAL",
-                "frame_format": "FD_BRS",
+                "frame_format": "CLASSIC_CAN",
                 "auto_retransmission": true,
                 "transmit_pause": false,
                 "protocol_exception": true,
@@ -3249,7 +3359,7 @@ solution:
                 "fdcan_kernel_clock": "144 MHz"
               },
               "additional": {
-                "enable_tx_delay_compensation": true,
+                "enable_tx_delay_compensation": false,
                 "tx_delay_compensation_config": {
                   "tx_delay_comp_offset": 10,
                   "tx_delay_comp_win_length": 0
@@ -3278,7 +3388,7 @@ solution:
                 "set_ram_watchdog": 1,
                 "interrupts": {
                   "rx_fifo_0_interrupts": {
-                    "it_rx_fifo_0_new_msg": false,
+                    "it_rx_fifo_0_new_msg": true,
                     "it_rx_fifo_0_full": false,
                     "it_rx_fifo_0_msg_lost": false,
                     "interrupt_lines": "LINE_0"
@@ -3375,8 +3485,22 @@ solution:
                   }
                 },
                 "nvic": {
-                  "enable_interrupt_line0": false,
-                  "enable_interrupt_line1": false
+                  "enable_interrupt_line0": true,
+                  "enable_interrupt_line1": false,
+                  "irq_handler_generation_line0": true,
+                  "nvic_config_line0": {
+                    "needs": [
+                      {
+                        "needType": "need.interrupt.lines",
+                        "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+                        "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:FDCAN@2.1.0#HAL CORE GPIO Init and FDCAN",
+                        "componentInstanceId": "8c848d77-f14d-4f75-8eea-c9b8993f65b1",
+                        "selector": "IT0",
+                        "id": "7cbae404-259a-4890-8ff7-742f825a3d79",
+                        "owner": "FDCAN2"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -3462,11 +3586,52 @@ solution:
                   }
                 },
                 "dma": {
-                  "enable_dma_rx": false,
-                  "enable_dma_tx": false
+                  "enable_dma_rx": true,
+                  "enable_dma_tx": false,
+                  "dma_config_rx": {
+                    "needs": [
+                      {
+                        "needType": "need.dma.channels",
+                        "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+                        "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:UART@2.1.0#HAL CORE GPIO DMA Init and UART",
+                        "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+                        "selector": "RX",
+                        "id": "edbca811-d6a7-47ac-8d90-34d4e5e60e7e",
+                        "owner": "USART2",
+                        "constraints": {
+                          "direction": {
+                            "const": "PERIPH_TO_MEMORY"
+                          },
+                          "src_inc": {
+                            "default": "FIXED"
+                          },
+                          "dest_inc": {
+                            "default": "INCREMENTED"
+                          },
+                          "dest_data_width": {
+                            "default": "BYTE"
+                          }
+                        }
+                      }
+                    ]
+                  }
                 },
                 "nvic": {
-                  "enable_interruption": false
+                  "enable_interruption": true,
+                  "irq_handler_generation": true,
+                  "nvic_config": {
+                    "needs": [
+                      {
+                        "needType": "need.interrupt.lines",
+                        "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+                        "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32CubeMX2 Config:UART@2.1.0#HAL CORE GPIO DMA Init and UART",
+                        "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+                        "selector": "*",
+                        "id": "2ef51ced-6b41-44ad-9b2d-f309246517ae",
+                        "owner": "USART2"
+                      }
+                    ]
+                  }
                 }
               }
             }
@@ -4001,6 +4166,79 @@ solution:
               "enable_exti": false,
               "output_type": "PUSHPULL",
               "speed": "VERY_HIGH"
+            }
+          }
+        }
+      ],
+      "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32 LL:DMA@2.1.0#LL": [
+        {
+          "index": 10,
+          "needId": "edbca811-d6a7-47ac-8d90-34d4e5e60e7e",
+          "rootId": "3983f91a-baa2-475e-ac11-896e157860d9",
+          "needType": "need.dma.channels",
+          "parentId": "3983f91a-baa2-475e-ac11-896e157860d9",
+          "settings": {
+            "info": {
+              "labels": []
+            },
+            "basic": {
+              "dma_mode": 0,
+              "direction": "PERIPH_TO_MEMORY",
+              "src_inc": "FIXED",
+              "dest_inc": "INCREMENTED",
+              "src_data_width": "BYTE",
+              "dest_data_width": "BYTE",
+              "priority": "LOW_WEIGHT_LOW",
+              "request": {
+                "id": "usart2_rx_dma",
+                "event": "usart2_rx_dma",
+                "instance": "USART2",
+                "dmaInstance": "LPDMA1",
+                "signal_id": "rx",
+                "type": "request",
+                "entity": "dma.channel.interconnect.request",
+                "queryId": "9816bcfc-a966-4f5e-a384-4e59759f0012"
+              }
+            },
+            "additional": {
+              "trigger_xfer": {
+                "configuration": false,
+                "dma_channel_trigger_source": {
+                  "id": "comp1_out_dma",
+                  "event": "comp1_out_dma",
+                  "instance": "COMP1",
+                  "dmaInstance": "LPDMA1_CH0",
+                  "signal_id": "out",
+                  "type": "trigger",
+                  "entity": "dma.channel.interconnect.trigger",
+                  "queryId": "c627b723-fb8f-4173-9b4e-b732edd3be8e"
+                },
+                "dma_channel_trigger_polarity": "RISING",
+                "dma_channel_trigger_mode": "SINGLE_BURST_TRANSFER"
+              },
+              "data_handling_xfer": {
+                "configuration": false,
+                "trunc_padd": "LEFT_PADD_ZERO"
+              }
+            },
+            "system": {
+              "nvic": {
+                "enable_interruption": true,
+                "irq_handler_generation": true,
+                "nvic_config": {
+                  "needs": [
+                    {
+                      "needType": "need.interrupt.lines",
+                      "projectUri": "cube:b03f59cc-2ee9-415b-8dea-0f0a9e1344cd/221b8ddd-b2b7-4a03-94c0-e5989cd20a84",
+                      "componentId": "STMicroelectronics.stm32c5xx_hal_drivers.2.1.0$STMicroelectronics::Device:STM32 LL:DMA@2.1.0#LL",
+                      "componentInstanceId": "3983f91a-baa2-475e-ac11-896e157860d9",
+                      "selector": "*",
+                      "id": "b31b7412-8efa-44f1-ac19-fd358d0ec872",
+                      "owner": "LPDMA1_CH0"
+                    }
+                  ]
+                }
+              }
             }
           }
         }

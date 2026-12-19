@@ -1,0 +1,57 @@
+# 用户代码清单
+#
+# 位置：与 CubeMX 工程目录 Robot_Chassis_Arm_cmake/ 平级。
+# 用法：在 Robot_Chassis_Arm_cmake/CMakeLists.txt 末尾加一行
+#     include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/cmake/user.cmake)
+
+set(USER_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
+
+# 源文件：按目录逐个登记，不递归、不用 GLOB
+set(USER_SOURCES
+    # app
+    # ${USER_ROOT}/1_app/app_init.c
+    # ${USER_ROOT}/1_app/chassis_task.c
+    # ${USER_ROOT}/1_app/command_task.c
+    # ${USER_ROOT}/1_app/motion_control_task.c
+    # service
+    # ${USER_ROOT}/2_service/motion/motion.c
+    # common / error
+    # ${USER_ROOT}/5_common/error/error_code.c
+    # common / general
+    # ${USER_ROOT}/5_common/general/xxx.c
+    # common / specific
+    # ${USER_ROOT}/5_common/specific/xxx.c
+    # common / algorithm
+    # ${USER_ROOT}/5_common/algorithm/pid.c
+    # ${USER_ROOT}/5_common/algorithm/filter.c
+    # common / message
+    # ${USER_ROOT}/5_common/message/chassis_message.c
+    # device
+    ${USER_ROOT}/3_device/motor/motor.c
+    ${USER_ROOT}/3_device/motor/motor_can.c
+    ${USER_ROOT}/3_device/motor/motor_stepper_zdt_emm.c
+    ${USER_ROOT}/3_device/motor/motor_stepper_zdt_x.c
+    ${USER_ROOT}/3_device/imu/imu.c
+    ${USER_ROOT}/3_device/imu/imu_atk.c
+    # bsp
+    # ${USER_ROOT}/4_bsp/board_init.c
+)
+
+set(USER_INCLUDE_DIRS
+    ${USER_ROOT}/1_app
+    ${USER_ROOT}/2_service/motion
+    ${USER_ROOT}/5_common/error
+    ${USER_ROOT}/5_common/general
+    ${USER_ROOT}/5_common/specific
+    ${USER_ROOT}/5_common/algorithm
+    ${USER_ROOT}/5_common/message
+    ${USER_ROOT}/3_device/motor
+    ${USER_ROOT}/3_device/imu
+    ${USER_ROOT}/4_bsp
+)
+
+if(USER_SOURCES)
+    target_sources(${PROJECT_NAME} PRIVATE ${USER_SOURCES})
+endif()
+
+target_include_directories(${PROJECT_NAME} PRIVATE ${USER_INCLUDE_DIRS})
