@@ -1,6 +1,6 @@
 # FreeRTOS-Plus-CLI（RTOS 命令行组件）
 
-> 状态：**源码已入库，尚未接入构建**（2026-12-19）。
+> 状态：**源码已入库，已移入 `Robot_Chassis_Arm/6_middleware/freertos_cli/` 层；已登记进 `Robot_Chassis_Arm/cmake/user.cmake`，但顶层 `CMakeLists.txt` 还没 include user.cmake，所以尚未真正参与编译**（2026-12-19）。
 > 来源：FreeRTOS 官方主仓 `FreeRTOS/FreeRTOS`，`main` 分支，`FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/`（稀疏克隆，commit `881f542`，克隆后删掉了 .git 和无关文件）。
 >
 > 相关：[项目开发环境配置.md](项目开发环境配置.md) · [工程文件架构.md](../工程文件架构.md) · [代码架构.md](代码架构.md)
@@ -16,7 +16,7 @@ FreeRTOS 官方的一个**可扩展命令行解释器**框架：把一行字符�
 ## 2. 源码位置
 
 ```
-freertos_cli\FreeRTOS-Plus\Source\FreeRTOS-Plus-CLI\
+Robot_Chassis_Arm\6_middleware\freertos_cli\
   FreeRTOS_CLI.c              398 行  实现
   FreeRTOS_CLI.h              127 行  API / 结构体
   LICENSE_INFORMATION.txt             MIT 许可原文（随源码保留）
@@ -25,7 +25,7 @@ freertos_cli\FreeRTOS-Plus\Source\FreeRTOS-Plus-CLI\
 - 许可：**MIT**（自 FreeRTOS V10.0.0 起与内核同许可）
 - 版本：文件头写 `FreeRTOS V202212.00`，但代码里已有 `FreeRTOS_CLIRegisterCommandStatic`（static allocation 支持），比 History 里最后的 V1.0.4 新
 - 上游：[GitHub 目录](https://github.com/FreeRTOS/FreeRTOS/tree/main/FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI)；文档：[FreeRTOS-Plus-CLI](https://www.freertos.org/FreeRTOS-Plus/FreeRTOS_Plus_CLI/FreeRTOS_Plus_Command_Line_Interface.html)
-- git：已跟踪（3 个文件）；`.gitignore` 白名单有 `!/freertos_cli/`
+- git：已跟踪（3 个文件，位于 `Robot_Chassis_Arm/6_middleware/freertos_cli/`）；`Robot_Chassis_Arm/` 整目录在白名单内（旧的 `!/freertos_cli/` 规则已随搬家删除）
 
 ## 3. 它做什么 / 不做什么
 
@@ -102,11 +102,20 @@ BaseType_t my_cmd(char *out, size_t outlen, const char *cmd);
 
 ## 8. 接入本工程还要做的
 
-1. **把源文件加进构建**：`freertos_cli/FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/FreeRTOS_CLI.c`，并把该目录加进 include 路径
-2. **定义 `configCOMMAND_INT_MAX_OUTPUT_SIZE`**（例：`128`）
-3. 写自己的命令回调 + 注册 + 一个收行的任务
+已做（2026-12-19）：
 
-目前这两件都还没做：`cmake/user.cmake` 不存在；`FreeRTOSConfig.h` 里也没有那个宏。
+1. 源文件已移到 `Robot_Chassis_Arm/6_middleware/freertos_cli/`（`6_middleware/` 层）
+2. `Robot_Chassis_Arm/cmake/user.cmake` 已登记：
+   - `USER_SOURCES` 加 `${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c`
+   - `USER_INCLUDE_DIRS` 加 `${USER_ROOT}/6_middleware/freertos_cli`
+   - 加编译定义 `configCOMMAND_INT_MAX_OUTPUT_SIZE=128`
+
+还没有做：
+
+3. **顶层 `Robot_Chassis_Arm_cmake/CMakeLists.txt` 末尾还没加** `include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/cmake/user.cmake)` —— 目前 build 的 `compile_commands.json` 里 0 条 `3_device` 源文件，说明 user.cmake 整份没被加载，CLI 和 device 代码都没编进去
+4. 写自己的命令回调 + 注册 + 一个收行的任务（`command_task` 里）
+
+（`CMakeLists.txt` 归 CubeMX2，手改要自己承担重生成后被冲/报冲突的风险；`main.c`、`main.h`、`user_modifiable/` 则是 user-owned，不会被覆盖。）
 （`CMakeLists.txt` 归 CubeMX2，手改要自己承担重生成后被冲/报冲突的风险；`main.c`、`main.h`、`user_modifiable/` 则是 user-owned，不会被覆盖。）
 
 ### 注册一个命令的骨架（示意，未编译验证）
@@ -165,11 +174,12 @@ void cli_handle_line(const char *line, char *out, size_t outlen)
 
 - 上游目录：<https://github.com/FreeRTOS/FreeRTOS/tree/main/FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI>
 - 官方文档：<https://www.freertos.org/FreeRTOS-Plus/FreeRTOS_Plus_CLI/FreeRTOS_Plus_Command_Line_Interface.html>
-- 本仓源码：`freertos_cli/FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/FreeRTOS_CLI.c`、`FreeRTOS_CLI.h`
-- 许可：`freertos_cli/FreeRTOS-Plus/Source/FreeRTOS-Plus-CLI/LICENSE_INFORMATION.txt`（MIT）
+- 本仓源码：`Robot_Chassis_Arm/6_middleware/freertos_cli/FreeRTOS_CLI.c`、`FreeRTOS_CLI.h`
+- 许可：`Robot_Chassis_Arm/6_middleware/freertos_cli/LICENSE_INFORMATION.txt`（MIT）
 
 ---
 
 | 日期 | 变更 |
 |---|---|
 | 2026-12-19 | 新建：FreeRTOS-Plus-CLI 组件说明（来源、API、配置宏、依赖、接入清单、注意事项） |
+| 2026-12-19 | 移入 `Robot_Chassis_Arm/6_middleware/freertos_cli/`（新增 `6_middleware` 层）；更新路径、git 说明与接入状态（已登记 user.cmake，CMakeLists 尚未 include） |

@@ -26,6 +26,8 @@ set(USER_SOURCES
     # ${USER_ROOT}/5_common/algorithm/filter.c
     # common / message
     # ${USER_ROOT}/5_common/message/chassis_message.c
+    # middleware（6_middleware）：FreeRTOS-Plus-CLI 命令行解释器
+    ${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c
     # device
     ${USER_ROOT}/3_device/motor/motor.c
     ${USER_ROOT}/3_device/motor/motor_can.c
@@ -45,6 +47,7 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/5_common/specific
     ${USER_ROOT}/5_common/algorithm
     ${USER_ROOT}/5_common/message
+    ${USER_ROOT}/6_middleware/freertos_cli
     ${USER_ROOT}/3_device/motor
     ${USER_ROOT}/3_device/imu
     ${USER_ROOT}/4_bsp
@@ -55,3 +58,7 @@ if(USER_SOURCES)
 endif()
 
 target_include_directories(${PROJECT_NAME} PRIVATE ${USER_INCLUDE_DIRS})
+
+# FreeRTOS-Plus-CLI（6_middleware）需要的配置宏：输出缓冲区大小
+# FreeRTOSConfig.h 是 CubeMX2 生成物、里面没有这个宏，所以在这里以编译定义补上
+target_compile_definitions(${PROJECT_NAME} PRIVATE configCOMMAND_INT_MAX_OUTPUT_SIZE=128)

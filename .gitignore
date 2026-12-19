@@ -32,9 +32,6 @@
 !/方案归档/
 !/面向对象架构skill.md
 
-# FreeRTOS-Plus-CLI（上游稀疏克隆的官方 CLI 组件，第三方源码）
-!/freertos_cli/
-
 # .vscode：只放行团队共享的调试/构建配置
 #   launch.json / tasks.json 里全是 ${workspaceFolder} 相对路径，可以共享
 #   settings.json 含本机绝对路径（工具链、CubeMX2、build 目录），保持忽略
