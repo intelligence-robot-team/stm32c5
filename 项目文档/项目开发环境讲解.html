@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>STM32C5 项目开发环境讲解</title>
+<style>
+  :root{
+    --bg:#f5f7fa; --card:#ffffff; --ink:#1f2937; --muted:#6b7280; --line:#e5e7eb;
+    --blue:#2563eb; --blue-soft:#eff6ff; --green:#059669; --green-soft:#ecfdf5;
+    --amber:#b45309; --amber-soft:#fffbeb; --red:#dc2626; --red-soft:#fef2f2;
+    --code-bg:#0f172a; --code-ink:#e2e8f0;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:"Segoe UI","Microsoft YaHei","PingFang SC",system-ui,-apple-system,sans-serif;
+    line-height:1.75; font-size:15.5px;
+  }
+  .wrap{max-width:960px; margin:0 auto; padding:36px 22px 80px}
+  header.hero{
+    background:linear-gradient(135deg,#1e3a8a,#2563eb);
+    color:#fff; border-radius:16px; padding:34px 36px; margin-bottom:26px;
+  }
+  header.hero h1{margin:0 0 8px; font-size:27px; letter-spacing:.5px}
+  header.hero p{margin:0; color:#dbeafe; font-size:14.5px}
+  header.hero .meta{margin-top:14px; font-size:13px; color:#bfdbfe}
+  nav.toc{
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:14px 20px; margin-bottom:28px; font-size:14px;
+  }
+  nav.toc b{display:block; margin-bottom:6px; color:var(--muted); font-weight:600; font-size:12.5px; letter-spacing:.5px}
+  nav.toc a{color:var(--blue); text-decoration:none; margin-right:16px; display:inline-block; padding:2px 0}
+  nav.toc a:hover{text-decoration:underline}
+  section{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:26px 30px; margin-bottom:22px}
+  h2{font-size:20px; margin:0 0 6px; display:flex; align-items:center; gap:10px}
+  h2 .num{
+    display:inline-flex; width:28px; height:28px; border-radius:8px; background:var(--blue);
+    color:#fff; font-size:14px; align-items:center; justify-content:center; flex:none;
+  }
+  h3{font-size:16px; margin:22px 0 8px; color:#111827}
+  p{margin:8px 0}
+  .lead{color:var(--muted); font-size:14px; margin:0 0 14px}
+  code{font-family:Consolas,"Cascadia Mono",Menlo,monospace; font-size:.9em; background:#f1f5f9; padding:1px 6px; border-radius:5px; color:#0f172a}
+  pre{
+    background:var(--code-bg); color:var(--code-ink); border-radius:10px; padding:14px 18px;
+    overflow-x:auto; font-family:Consolas,"Cascadia Mono",Menlo,monospace; font-size:13px; line-height:1.65; margin:10px 0;
+  }
+  pre .c{color:#64748b}
+  pre .k{color:#7dd3fc}
+  table{width:100%; border-collapse:collapse; margin:10px 0; font-size:14px}
+  th,td{text-align:left; padding:8px 10px; border-bottom:1px solid var(--line); vertical-align:top}
+  th{background:#f8fafc; color:#374151; font-weight:600; font-size:13px; white-space:nowrap}
+  td code{white-space:nowrap}
+  .tag{display:inline-block; padding:1px 8px; border-radius:999px; font-size:12px; font-weight:600; line-height:1.7}
+  .tag.ok{background:var(--green-soft); color:var(--green)}
+  .tag.no{background:var(--red-soft); color:var(--red)}
+  .tag.opt{background:var(--amber-soft); color:var(--amber)}
+  .note,.warn,.tip{border-radius:10px; padding:12px 16px; margin:12px 0; font-size:14px}
+  .note{background:var(--blue-soft); border-left:4px solid var(--blue)}
+  .warn{background:var(--amber-soft); border-left:4px solid #f59e0b}
+  .tip{background:var(--green-soft); border-left:4px solid var(--green)}
+  .flow{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:14px 0 6px}
+  .fbox{
+    background:#f8fafc; border:1px solid #dbe3ee; border-radius:10px; padding:10px 12px; font-size:13px;
+    min-width:120px; text-align:center; line-height:1.5;
+  }
+  .fbox b{display:block; font-size:13.5px; color:#0f172a}
+  .fbox span{color:var(--muted); font-size:12px}
+  .fbox.hi{background:var(--blue-soft); border-color:#bfdbfe}
+  .fbox.end{background:var(--green-soft); border-color:#a7f3d0}
+  .arrow{color:#94a3b8; font-size:18px; padding:0 2px}
+  .cols{display:grid; grid-template-columns:1fr 1fr; gap:14px; margin:12px 0}
+  @media(max-width:760px){ .cols{grid-template-columns:1fr} }
+  .col{background:#fafbfc; border:1px solid var(--line); border-radius:10px; padding:12px 16px; font-size:13.5px}
+  .col h4{margin:0 0 6px; font-size:13.5px; color:#111827}
+  .col ul{margin:4px 0 0; padding-left:18px}
+  .col li{margin:2px 0}
+  ol.steps{padding-left:0; list-style:none; counter-reset:s; margin:10px 0}
+  ol.steps li{counter-increment:s; position:relative; padding-left:34px; margin:10px 0}
+  ol.steps li::before{
+    content:counter(s); position:absolute; left:0; top:1px; width:22px; height:22px; border-radius:50%;
+    background:var(--blue); color:#fff; font-size:12px; display:flex; align-items:center; justify-content:center; font-weight:700;
+  }
+  footer{color:var(--muted); font-size:12.5px; text-align:center; margin-top:30px}
+  @media print{ body{background:#fff} section{break-inside:avoid; border:none; padding:0 0 14px} .wrap{padding:0} }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>STM32C5 项目开发环境讲解</h1>
+  <p>一句话：用 CubeMX2 管芯片配置，用 CMake + Ninja + GCC 把源码变成固件，用 EmberProbe 烧进板子，clangd 负责看懂代码，Git 只收“该收的”。</p>
+  <div class="meta">本机实测 · 2026-12-15 · 工程 D:\Project\stm32c5 · 固件 18584 B（text）</div>
+</header>
+
+<nav class="toc">
+  <b>目录</b>
+  <a href="#flow">① 一图看懂</a>
+  <a href="#tools">② 工具清单</a>
+  <a href="#build">③ 构建三步</a>
+  <a href="#cmake">④ CMake 怎么配</a>
+  <a href="#git">⑤ Git 怎么配</a>
+  <a href="#ioc">⑥ .ioc2 怎么配</a>
+  <a href="#clangd">⑦ clangd 配置</a>
+  <a href="#flash">⑧ 烧写与调试</a>
+  <a href="#pitfalls">⑨ 坑速查</a>
+</nav>
+
+<!-- ① -->
+<section id="flow">
+  <h2><span class="num">1</span>一图看懂：数据怎么流动</h2>
+  <p class="lead">两条主线——「生成工程」和「编译烧写」，外加一条给编辑器看的旁路。</p>
+
+  <h3>主线 A：改芯片配置 → 生成工程骨架</h3>
+  <div class="flow">
+    <div class="fbox hi"><b>.ioc2</b><span>唯一真源</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>STM32CubeMX2</b><span>图形化配外设/时钟</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>生成物</b><span>CMakeLists · presets<br>cmake/*.cmake · generated/</span></div>
+  </div>
+
+  <h3>主线 B：编译 → 固件 → 烧进板子</h3>
+  <div class="flow">
+    <div class="fbox"><b>CMake</b><span>读 preset，生成规则</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>Ninja</b><span>按规则调度编译</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>arm-none-eabi-gcc</b><span>13.3.1</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>Robot_Chassis_Arm.elf</b><span>build/…/</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox end"><b>EmberProbe</b><span>自带 OpenOCD → 板子</span></div>
+  </div>
+
+  <h3>旁路 C：编辑器怎么知道代码什么意思</h3>
+  <div class="flow">
+    <div class="fbox"><b>compile_commands.json</b><span>CMake 自动产出</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>clangd</b><span>补全 · 跳转 · 诊断</span></div>
+    <span class="arrow">→</span>
+    <div class="fbox"><b>VS Code</b><span>红波浪线 / 定义跳转</span></div>
+  </div>
+
+  <div class="note">记忆法：<b>CubeMX2 管“硬件长什么样”，CMake 管“怎么编”，GCC 管“编出来”，EmberProbe 管“送进去”，clangd 管“看得懂”。</b></div>
+</section>
+
+<!-- ② -->
+<section id="tools">
+  <h2><span class="num">2</span>工具清单：17 件，按职责分四组</h2>
+  <p class="lead">不需要记全部，记住加粗的「主力」即可；每件工具只干一件事。</p>
+
+  <h3>A. 编译构建链（4 件 · 缺一不可）</h3>
+  <table>
+    <tr><th>工具</th><th>版本</th><th>职责</th><th>位置</th></tr>
+    <tr><td><b>CMake</b></td><td>4.4.4</td><td>读 CMakeLists + preset，产出 Ninja 规则</td><td>PATH（DevEnv 也有同版本）</td></tr>
+    <tr><td><b>Ninja</b></td><td>1.13.2</td><td>真正执行编译的调度器，被 CMake 调用</td><td>PATH</td></tr>
+    <tr><td><b>arm-none-eabi-gcc</b></td><td>13.3.1</td><td>编译链接成 Cortex-M33 固件；<code>arm-none-eabi-size</code> 看占用</td><td><code>C:\DevEnv\DevEnv\GNU-tools-for-STM32\bin</code></td></tr>
+    <tr><td><b>STM32CubeMX2</b></td><td>1.1.2（应用 1.2.0）</td><td>配外设/时钟/引脚，从 .ioc2 生成工程骨架</td><td><code>C:\Users\14166\AppData\Local\STMicroelectronics\STM32CubeMX2_1.1.2</code></td></tr>
+  </table>
+
+  <h3>B. 编辑器与语言服务（4 件）</h3>
+  <table>
+    <tr><th>工具</th><th>版本</th><th>职责</th><th>说明</th></tr>
+    <tr><td>VS Code</td><td>1.150.0</td><td>编辑器</td><td><span class="tag ok">已装</span></td></tr>
+    <tr><td><b>clangd</b></td><td>19.1.2</td><td>补全 / 跳转 / 诊断</td><td><span class="tag ok">已装</span> 文件名是 <code>starm-clangd.exe</code>，在 ST 扩展 bundle 里</td></tr>
+    <tr><td>cpptools</td><td>—</td><td>只当调试宿主</td><td><span class="tag ok">已装</span> IntelliSense 已禁用以避免重复报错</td></tr>
+    <tr><td>clang-format</td><td>—</td><td>自动格式化</td><td><span class="tag no">未装</span> 配置齐全，只差二进制</td></tr>
+  </table>
+
+  <h3>C. 烧写 / 调试 / 观测（6 件）</h3>
+  <table>
+    <tr><th>工具</th><th>版本</th><th>职责</th><th>状态</th></tr>
+    <tr><td><b>EmberProbe</b></td><td>0.9.5</td><td>烧写 + 调试主力，<b>自带打过 C5 补丁的 OpenOCD 0.12.0</b>（含 <code>stm32c5x.cfg</code> 与 <code>STM32C59x_C5Ax.xldr</code>）</td><td><span class="tag ok">主力</span></td></tr>
+    <tr><td>cortex-debug</td><td>—</td><td>VS Code 里的 GDB 调试前端（断点/单步）</td><td><span class="tag ok">已装</span></td></tr>
+    <tr><td>mcu-debug 三件套</td><td>—</td><td>外设寄存器 / 内存 / RTOS 任务视图</td><td><span class="tag ok">已装</span></td></tr>
+    <tr><td>serial-monitor</td><td>—</td><td>串口监视，看 printf</td><td><span class="tag ok">已装</span></td></tr>
+    <tr><td>STM32_Programmer_CLI</td><td>2.24.0</td><td>备用烧写/擦除（走 ST-Link），在 ST bundle 里</td><td><span class="tag opt">备用</span></td></tr>
+    <tr><td>OpenOCD（DevEnv 版）</td><td>0.12.0</td><td>上游原版，target 里<b>没有 C5</b>，烧不了 C593</td><td><span class="tag no">不可用</span></td></tr>
+    <tr><td>J-Link</td><td>6.98e</td><td>备用通道，版本太旧大概率不认 C5</td><td><span class="tag opt">可选升级</span></td></tr>
+  </table>
+  <p class="lead">另有 ST VS Code 扩展包（<code>stm32cube-ide-*</code>）负责工程管理与 bundle 下载；日常不依赖它。<b>别点它的 Build 按钮（见第 9 节）。</b></p>
+
+  <h3>D. 版本控制与脚本（2 件）</h3>
+  <table>
+    <tr><th>工具</th><th>版本</th><th>职责</th></tr>
+    <tr><td><b>Git</b></td><td>2.55.0</td><td>版本管理（白名单策略见第 5 节）</td></tr>
+    <tr><td>Python</td><td>3.13.14</td><td>脚本 / 辅助工具</td></tr>
+  </table>
+</section>
+
+<!-- ③ -->
+<section id="build">
+  <h2><span class="num">3</span>构建三步：在 <code>Robot_Chassis_Arm_cmake</code> 目录下敲</h2>
+
+<pre><span class="c"># ① 配置：只在改了 CMakeLists / 新增源文件 / 换 preset 后需要</span>
+cmake --preset debug_GCC_STM32C593RGT6
+<span class="c"># 期望看到：The C compiler identification is GNU 13.3.1</span>
+<span class="c">#          Configuring done / Generating done / Build files have been written to …</span>
+
+<span class="c"># ② 增量编译：日常只敲这一条</span>
+cmake --build --preset debug_GCC_STM32C593RGT6
+<span class="c"># 期望看到：[45/45] Linking C executable Robot_Chassis_Arm.elf</span>
+
+<span class="c"># ③ 看固件占多少 Flash / RAM</span>
+arm-none-eabi-size build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf
+<span class="c"># 期望看到：text 18584  data 96  bss 2832</span></pre>
+
+  <p>VS Code 里 <code>tasks.json</code> 已把这三条封成任务 <code>build</code> / <code>configure</code> / <code>size</code>：<code>Ctrl+Shift+B</code> 直接跑 build，F5 烧录前也会自动先 build。</p>
+  <div class="note">产物都在 <code>build/debug_GCC_STM32C593RGT6/</code>：<code>.elf</code>（固件）、<code>.map</code>（内存地图）、<code>compile_commands.json</code>（给 clangd 用）。</div>
+</section>
+
+<!-- ④ -->
+<section id="cmake">
+  <h2><span class="num">4</span>CMake 是怎么配的</h2>
+  <p class="lead">CubeMX2 生成的工程骨架 + 用户自己的一块清单，靠 preset 把它们串起来。</p>
+
+  <h3>文件地图</h3>
+  <table>
+    <tr><th>文件</th><th>内容</th><th>谁改它</th></tr>
+    <tr><td><code>CMakePresets.json</code></td><td>两个 preset：隐藏的 <code>default</code>（生成器 Ninja）和 <code>debug_GCC_STM32C593RGT6</code>（设定 <code>CMAKE_BUILD_TYPE</code> 与 <code>TOOLCHAIN_FILE</code>）</td><td>CubeMX2 生成</td></tr>
+    <tr><td><code>cmake/target.cmake</code></td><td>芯片参数：Cortex-M33 / 144 MHz / FPU / DSP</td><td>CubeMX2</td></tr>
+    <tr><td><code>cmake/flags.cmake</code></td><td>编译选项：<code>-O0 -g3 -std=gnu11 --specs=nano.specs --specs=nosys.specs -Werror=implicit-function-declaration</code></td><td>CubeMX2</td></tr>
+    <tr><td><code>cmake/files.cmake</code></td><td>登记 <code>main.c main.h</code>，外面套 <code>if(CMAKE_BUILD_TYPE STREQUAL "debug_GCC_STM32C593RGT6")</code></td><td>CubeMX2</td></tr>
+    <tr><td><code>cmake/components.cmake</code></td><td>HAL / FreeRTOS / syscalls 等组件清单</td><td>CubeMX2</td></tr>
+    <tr><td><code>cmake/GCC.14.3.1.cmake</code></td><td>工具链文件。<b>名字里的 14.3.1 只是标签</b>，实际按 PATH 找 <code>arm-none-eabi-gcc</code> → 本机是 13.3.1</td><td>CubeMX2</td></tr>
+    <tr><td><code>CMakeLists.txt</code></td><td>主入口：include 上面几个文件、建目标 <code>Robot_Chassis_Arm</code>；<b>末尾手加了一行 include 用户清单</b></td><td>CubeMX2 + 你（手加那两行）</td></tr>
+    <tr><td><code>../Robot_Chassis_Arm/cmake/user.cmake</code></td><td>你的源文件清单 <code>USER_SOURCES</code> 和 include 目录 <code>USER_INCLUDE_DIRS</code></td><td><b>你自己维护</b></td></tr>
+  </table>
+
+  <h3>关键：那行手加的 include</h3>
+<pre><span class="c"># Robot_Chassis_Arm_cmake/CMakeLists.txt 末尾（CubeMX2 重生成会冲掉，必须补回）</span>
+include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/cmake/user.cmake)</pre>
+  <p>没有它，CMake 完全不知道 <code>Robot_Chassis_Arm/</code> 里有代码，你写的文件不会进固件。</p>
+
+  <h3>加新代码的步骤</h3>
+  <ol class="steps">
+    <li>把 <code>.c</code> 写进 <code>Robot_Chassis_Arm/{app,service,module,common,device,bsp}/</code></li>
+    <li>在 <code>Robot_Chassis_Arm/cmake/user.cmake</code> 的 <code>USER_SOURCES</code> 里**逐条**登记（不递归、不用 GLOB），需要的话把目录加进 <code>USER_INCLUDE_DIRS</code></li>
+    <li>回命令行：<code>cmake --preset …</code> → <code>cmake --build --preset …</code></li>
+  </ol>
+
+  <div class="warn"><b>四道 if 门同生共死：</b> <code>target/flags/files/components.cmake</code> 四个文件都用字符串 <code>debug_GCC_STM32C593RGT6</code> 做条件判断。要加 release preset 得四处一起改，别只改 CMakePresets.json。</div>
+</section>
+
+<!-- ⑤ -->
+<section id="git">
+  <h2><span class="num">5</span>Git 是怎么配的：白名单策略</h2>
+  <p class="lead"><code>.gitignore</code> 第一行 <code>/*</code> 把一切忽略掉，然后逐条放行「该入库的」。</p>
+
+  <div class="cols">
+    <div class="col">
+      <h4 style="color:#059669">✓ 放行（会入库）</h4>
+      <ul>
+        <li><code>Robot_Chassis_Arm.ioc2</code> · <code>项目文档/</code> · <code>方案归档/</code> · 根目录 md</li>
+        <li><code>.gitignore</code> · <code>.clang-format</code> · <code>.clang-format-ignore</code> · <code>.clangd</code></li>
+        <li><code>.vscode/launch.json</code> · <code>.vscode/tasks.json</code>（全用相对路径，可共享）</li>
+        <li>vendor 源码：<code>arch/ middleware/ stm32c5xx_dfp/ stm32c5xx_drivers/ utilities/</code></li>
+        <li>板级文件：<code>user_modifiable/</code>（startup / 链接脚本 / RTE）</li>
+        <li><code>main.c</code> · <code>main.h</code></li>
+        <li><code>cmake/user.cmake</code>（<code>cmake/</code> 里只有它）</li>
+        <li><b>整个 <code>Robot_Chassis_Arm/</code></b>（你自己的全部代码）</li>
+      </ul>
+    </div>
+    <div class="col">
+      <h4 style="color:#dc2626">✗ 忽略（不入库）</h4>
+      <ul>
+        <li><code>CMakeLists.txt</code> · <code>CMakePresets.json</code> · <code>cmake/*</code>（除 user.cmake）</li>
+        <li><code>generated/</code> · <code>.settings/</code> · <code>build/</code> ——  CubeMX2 生成物，换机器本地生成</li>
+        <li><code>.vscode/settings.json</code> —— 含本机绝对路径</li>
+        <li><code>*_bckp</code> —— 生成器冲突备份</li>
+        <li>其它所有未点名文件</li>
+      </ul>
+    </div>
+  </div>
+
+  <h3>两条本地 git 设置</h3>
+  <table>
+    <tr><th>配置</th><th>值</th><th>作用</th></tr>
+    <tr><td><code>safe.directory</code></td><td><code>*</code></td><td>避免 <code>dubious ownership</code> 报错</td></tr>
+    <tr><td><code>core.autocrlf</code></td><td><code>true</code></td><td>Windows 换行符处理，见下方大坑</td></tr>
+  </table>
+
+  <div class="warn"><b>换行符大坑：</b>CubeMX2 生成物写的是 LF，本机 git 期望 CRLF。每次生成后 <code>git status</code> 会误报成百上千个「已修改」，<b>内容其实没变</b>。别慌着提交——敲 <code>git add -u</code> 刷新索引，假警报自动消失。</div>
+
+  <div class="tip"><b>生成之后的正确姿势：</b>先 <code>git status --short</code> 看一眼，只应该出现你预期的那几个（<code>.ioc2</code>、<code>main.c</code>、自己的代码）。<code>build/</code>、<code>generated/</code>、<code>_bckp</code> 都不该出现在待提交列表里。</div>
+</section>
+
+<!-- ⑥ -->
+<section id="ioc">
+  <h2><span class="num">6</span>.ioc2 是怎么配的：整个工程的真源</h2>
+  <p class="lead"><code>Robot_Chassis_Arm.ioc2</code> 是一个 JSON 文本文件，存着芯片型号、时钟树、外设、引脚、FreeRTOS 配置和导出配置。</p>
+
+  <h3>它里面存了什么</h3>
+  <ul>
+    <li>芯片 <b>STM32C593RGT6</b>，时钟树 HSE 8 MHz → 144 MHz</li>
+    <li>外设：<b>FDCAN1 / FDCAN2</b>（电机）、<b>USART2 / USART6</b>（串口）、<b>TIM6</b>（时基）、ICACHE、Flash</li>
+    <li>FreeRTOS 与各任务配置</li>
+    <li>导出配置（决定生成去哪、生成什么名字）：</li>
+  </ul>
+<pre><span class="k">"export"</span>: { <span class="k">"configurations"</span>: { <span class="k">"CMake"</span>: {
+    <span class="k">"outputPath"</span>: <span style="color:#86efac">"Robot_Chassis_Arm_cmake"</span>,
+    <span class="k">"toolchain"</span>: <span style="color:#86efac">"GCC"</span>,
+    <span class="k">"buildProfile"</span>: <span style="color:#86efac">"Debug"</span>,
+    <span class="k">"exportSource"</span>: <span style="color:#86efac">"include-packs-from-local"</span>
+} }}</pre>
+
+  <div class="note"><b>preset 名字的由来：</b>CubeMX2 把 <code>Build profile</code> 小写后拼成 <code>{profile}_{toolchain}_{芯片}</code>：<code>Debug → debug_GCC_STM32C593RGT6</code>。所以界面里 <b>Build profile 保持 <code>Debug</code> 不要改</b>；写成全名反而会拼成怪名字。</div>
+
+  <h3>生成工程的操作（GUI 里点）</h3>
+  <ol class="steps">
+    <li>打开 <code>C:\Users\14166\AppData\Local\STMicroelectronics\STM32CubeMX2_1.1.2\stm32cubemx2-1.1.2.exe</code></li>
+    <li>打开 <code>D:\Project\stm32c5\Robot_Chassis_Arm.ioc2</code></li>
+    <li>确认导出设置：Format=CMake · CMake toolchain=GCC · Build profile=Debug · Destination=Robot_Chassis_Arm_cmake</li>
+    <li>点 <b>Generate project</b>；遇到冲突提示选「保留差异」（它会存一份 <code>_bckp</code>）</li>
+  </ol>
+
+  <h3>重生成检查清单（每次生成完照做）</h3>
+  <ol class="steps">
+    <li>打开 <code>Robot_Chassis_Arm_cmake/CMakeLists.txt</code>，末尾补回 <code>include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/cmake/user.cmake)</code></li>
+    <li><code>cmake --preset debug_GCC_STM32C593RGT6</code></li>
+    <li><code>cmake --build --preset debug_GCC_STM32C593RGT6</code>（确认 <code>[45/45] Linking</code>）</li>
+    <li><code>arm-none-eabi-size build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf</code> 看占用是否合理</li>
+  </ol>
+
+  <div class="warn"><b>不要</b>拿经典版 STM32CubeMX 6.x 打开 <code>.ioc2</code>（它只认 <code>.ioc</code>）。生成时 <code>main.c / main.h / CMakeLists.txt / cmake/* / generated/ / .settings/</code> 都会被重写。</div>
+</section>
+
+<!-- ⑦ -->
+<section id="clangd">
+  <h2><span class="num">7</span>clangd 与 VS Code 配置（<code>.vscode/settings.json</code>）</h2>
+  <p class="lead">这份文件含本机绝对路径，被 git 忽略，每台机器自己填。</p>
+<pre>{
+  <span class="k">"cmake.sourceDirectory"</span>: <span style="color:#86efac">"D:/Project/stm32c5/Robot_Chassis_Arm_cmake"</span>,
+
+  <span class="c">// 本机没有独立 LLVM，唯一的 clangd 在 ST 扩展包里，文件名是 starm-clangd.exe</span>
+  <span class="k">"clangd.path"</span>: <span style="color:#86efac">"C:/Users/14166/AppData/Local/stm32cube/bundles/st-arm-clangd/19.1.2+st.3/bin/starm-clangd.exe"</span>,
+
+  <span class="c">// ① 告诉 clangd 编译数据库在哪  ② 让它去问 GCC 要 newlib 头文件路径</span>
+  <span class="k">"clangd.arguments"</span>: [
+    <span style="color:#86efac">"--compile-commands-dir=D:/Project/stm32c5/Robot_Chassis_Arm_cmake/build/debug_GCC_STM32C593RGT6"</span>,
+    <span style="color:#86efac">"--query-driver=C:/DevEnv/DevEnv/GNU-tools-for-STM32/bin/arm-none-eabi-gcc.exe"</span>
+  ],
+
+  <span class="c">// 两套分析会重复报错：分析交给 clangd，cpptools 只当调试宿主</span>
+  <span class="k">"C_Cpp.intelliSenseEngine"</span>: <span style="color:#86efac">"disabled"</span>,
+
+  <span class="c">// EmberProbe 找 gdb/objdump 用；不要设 emberprobe.openocdPath（保持默认用自带版）</span>
+  <span class="k">"emberprobe.armToolchainPath"</span>: <span style="color:#86efac">"C:/DevEnv/DevEnv/GNU-tools-for-STM32/bin"</span>
+}</pre>
+
+  <div class="note">另外两个文件：<code>.clangd</code> 关掉「未使用头文件」提示（CubeMX 生成的 main.h 会被误报）；<code>.clang-format</code> + <code>.clang-format-ignore</code> 定格式（Tab 缩进、100 列、K&amp;R 大括号）并把 vendor 与生成物列入黑名单。</div>
+</section>
+
+<!-- ⑧ -->
+<section id="flash">
+  <h2><span class="num">8</span>烧写与调试：为什么是 EmberProbe</h2>
+  <p class="lead">这颗 C593 是新芯片，上游 OpenOCD 0.12.0 的 <code>scripts/target/</code> 只到 STM32U5，没有 C5 脚本。EmberProbe 自带一份打过补丁的 OpenOCD，多了 <code>stm32c5x.cfg</code> 与 <code>STM32C59x_C5Ax.xldr</code>，正好对上 C593。</p>
+
+  <table>
+    <tr><th>方式</th><th>能不能烧 C593</th><th>怎么用</th></tr>
+    <tr><td><b>EmberProbe 面板</b></td><td><span class="tag ok">能</span></td><td>左侧 EmberProbe 面板 → 选 ELF → 下载程序；或右键工程文件夹 → EmberProbe: 下载程序</td></tr>
+    <tr><td><b>F5 调试</b></td><td><span class="tag ok">能</span></td><td><code>launch.json</code> 里 <code>type: emberprobe</code>，先自动 <code>build</code> 再烧录、停在 main；另有 attach 配置不写 Flash</td></tr>
+    <tr><td>命令行 openocd</td><td><span class="tag no">不能</span></td><td>DevEnv 的 0.12.0 没有 C5 target，别试</td></tr>
+    <tr><td>STM32_Programmer_CLI</td><td><span class="tag opt">应急</span></td><td>走 ST-Link，bundle 里有，仅备用</td></tr>
+  </table>
+
+  <p>ELF 路径固定为：</p>
+<pre>Robot_Chassis_Arm_cmake/build/debug_GCC_STM32C593RGT6/Robot_Chassis_Arm.elf</pre>
+  <p>首次使用需在 EmberProbe 侧栏选一次探针与目标脚本（插件按工作区记住）。</p>
+  <div class="warn"><b>不要把 <code>emberprobe.openocdPath</code> 指向 DevEnv 的 0.12.0</b>，那样会因缺 <code>stm32c5x.cfg</code> 失败；保持默认即用自带版本。</div>
+</section>
+
+<!-- ⑨ -->
+<section id="pitfalls">
+  <h2><span class="num">9</span>常见坑速查</h2>
+  <table>
+    <tr><th>#</th><th>现象 / 坑</th><th>处理</th></tr>
+    <tr><td>1</td><td>点 ST 扩展侧栏的 Build，缓存里出现 bundle 的 gcc 14.3.1 / 自带 ninja，编译器混乱</td><td><b>别点它</b>；统一用命令行或 tasks.json（走 PATH 的 gcc 13.3.1）</td></tr>
+    <tr><td>2</td><td>CubeMX2 里 Build profile 填成 <code>debug_GCC_STM32C593RGT6</code></td><td>保持 <code>Debug</code>，preset 名系统自动拼</td></tr>
+    <tr><td>3</td><td>重新生成后用户代码没进固件</td><td><code>CMakeLists.txt</code> 末尾的 <code>include(…/user.cmake)</code> 被冲掉了，补回再 configure</td></tr>
+    <tr><td>4</td><td>生成后 <code>git status</code> 几百个文件“已修改”</td><td>换行符假阳性：<code>git add -u</code> 刷新即消；内容没变</td></tr>
+    <tr><td>5</td><td>目录里冒出 500+ 个 <code>*_bckp</code></td><td>生成器备份；已被 <code>.gitignore</code> 的 <code>*_bckp</code> 挡住，可整批删：<code>find . -name "*_bckp" -delete</code></td></tr>
+    <tr><td>6</td><td>clangd 满屏 <code>stdint.h not found</code> / <code>mx_hal_def.h not found</code></td><td>前者缺 <code>--query-driver</code>；后者是 <code>generated/</code> 没生成（先跑 CubeMX2）</td></tr>
+    <tr><td>7</td><td><code>cmake --build --preset</code> 报 <code>File not found: CMakePresets.json</code></td><td>生成物不入库，新机器先 CubeMX2 生成一遍</td></tr>
+    <tr><td>8</td><td>用 CubeMX 6.x 打开 <code>.ioc2</code></td><td>打不开，它只认 <code>.ioc</code>；必须用 STM32CubeMX2</td></tr>
+    <tr><td>9</td><td>格式化没反应</td><td>clang-format 二进制未装；装上后设 <code>clang-format.path</code></td></tr>
+    <tr><td>10</td><td>报 <code>dubious ownership</code></td><td>已设 <code>safe.directory=*</code> 不会遇到；换机器需 <code>git config --global --add safe.directory …</code></td></tr>
+  </table>
+</section>
+
+<footer>
+  依据 2026-12-14~15 本机实测整理 · 工程 D:\Project\stm32c5 · 与 项目文档/项目开发环境配置.md 互为补充
+</footer>
+
+</div>
+</body>
+</html>

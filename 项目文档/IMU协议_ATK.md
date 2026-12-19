@@ -2,6 +2,7 @@
 
 > 来源：模块实测抓包（4 组完整帧）+ 开源驱动 `shine-666/STM32_HAL_ATK901_Driver` + 参考工程 `xunbao/Module/imu.c` 的 `#else` 分支。
 > 与前几版的关键差异：**帧头是两个 `0x55`，长度字段决定帧长（11/13/17 字节不等），不是固定 11 字节单帧头。**
+> 本项目当前只用姿态角，接收端只解析 `TYPE=0x01, LEN=6`，其他完整合法类型跳过。
 
 ---
 
@@ -106,17 +107,19 @@ if (sum != frame[total - 1U]) { /* 丢弃，重新同步 */ }
 
 所以新实现必须：**双帧头同步 + 读 LEN 算整帧 + 循环拆包 + 按 TYPE 分发**。
 
-## 7. 解析流程
+## 7. 解析流程（中断拆帧，读取时换算）
 
 ```
-收到一批字节（DMA + IDLE）
+收到一批字节（DMA + IDLE）→ Imu_ATK_OnRx(atk, buf, len)
   └─ i = 0
       while i + 5 <= len:
         不是 55 55      → i++（滑动重同步）
         LEN > 上限      → i++（防越界）
-        i + LEN+5 > len → break（残帧，本批丢弃，等下一批重新同步）
+        i + LEN+5 > len → i++（残帧，本批丢弃，不跨窗口拼接）
         校验不过        → i++（滑动）
-        校验通过        → 按 TYPE 分发，i += LEN+5
+        校验通过        → TYPE=0x01 且 LEN=6：整帧 11 字节拷入 rx_frame[write_idx]，置 new_frame_pending
+                          其他 TYPE 跳过不占槽
+        i += LEN+5
 ```
 
 三个细节：
@@ -125,15 +128,22 @@ if (sum != frame[total - 1U]) { /* 丢弃，重新同步 */ }
 2. **残帧直接丢弃**。IDLE 收帧下，半帧说明这次 DMA 窗口被截断，继续拼风险更大。
 3. LEN 上限要卡（建议 12，最大帧 0x03 就是 12），防止坏数据算出超长帧读到缓冲区外。
 
+真正换算到角度推迟到读取时：`Imu_GetAngle()` / `Imu_SetAngle()` → `imu_atk_read_raw` 在新帧到来时交换双缓冲下标，拷出 `read_idx` 槽的 11 字节原始帧，解码三个 int16（小端）× `180/32768` 得到三轴原始角度（常量已改名 `IMU_ATK_DEG_PER_COUNT`），结果备份到 `raw_deg`；无新帧沿用 `raw_deg`；从未解析成功返回 `ERR_NO_DATA`。`GetAngle` 再逐轴叠加 `offset_deg` 并 wrap。槽里只存原始帧、没有 `valid`/`len` 字段，`new_frame_pending` 为真即表示 `write_idx` 槽是一帧完整数据。
+
 ## 8. 待确认
 
 | 编号 | 问题 | 影响 |
 |---|---|---|
 | A-1 | 具体型号是 ATK-IMU901 还是 ATK-MS901M（协议一致，量程可能不同） | 陀螺/加计量程 |
-| A-2 | 波特率与输出速率（开源驱动用 115200） | 串口配置、数据新鲜度 |
+| A-2 | 输出速率待实测；波特率 115200 已确认 | 数据新鲜度 |
 | A-3 | 陀螺量程实际配置（默认 ±2000 dps？） | `yaw_rate` 换算系数 |
 | A-4 | pitch 取负是协议约定还是安装补偿 | 换安装方向时是否要改 |
-| A-5 | 模块安装方向与车体坐标系的关系 | 由 `Imu_SetYaw()` 吸收，但要确认正方向 |
-| A-6 | 是否所有类型都主动上传，还是可在上位机里裁剪 | 决定解析器要不要处理 0x02/0x06 |
+| A-5 | Z 轴安装方向与正方向 | 已要求 Z 轴竖直向上、逆时针为正；台架验证原始 yaw 符号是否符合约定 |
+| A-6 | 模块是否持续输出其他类型 | 应用只需要姿态角，解析端仅处理 `0x01/LEN=6`，其余类型跳过 |
 
-A-1 ~ A-3 可在台架上用已知转速验证；A-4 / A-5 摆正车体后转 90° 看符号即可。
+A-1 ~ A-3 可在台架上核对；A-5 摆正车体后逆时针转动已知角度，确认原始 yaw 正方向。`Imu_SetAngle()` 接收 `ImuAngle_t` 三轴目标并逐轴置偏（三轴角度 = 原始角度 + offset），若原始方向相反需单独做符号映射。三轴原始与校正后角度均限制在 `[-180°, 180°]`。当前复用 `Imu_SetAngle()` 作为重新校准零位的入口，不做自动漂移补偿，也不设置样本过期停车逻辑。具体型号和 UART 端口待原理图确认。
+
+当前代码对应关系（2026-12-19）：
+- 中断入口 `Imu_ATK_OnRx(Imu_ATK *self, const uint8_t *buf, uint16_t len)`：BSP UART 空闲回调直接调用（不进 Ops），只拆帧、校验、把完整姿态帧原样写入原始帧双缓冲 `rx_frame[2][11]` 并置 `new_frame_pending`；残缺/校验失败不入缓冲不置位。
+- 读取侧由 `Imu_GetAngle()` / `Imu_SetAngle()` 经 Ops 转发到子类，读取时才解析 int16 并缓存 `raw_deg`；无有效数据返回 `ERR_NO_DATA`。
+- 初始化由独立函数 `Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)` 完成：直接调用基类 `Imu_Init(&self->base)`，复位索引/缓存，用 CubeMX 已配置的 UART 句柄启动 `HAL_UART_ReceiveToIdle_DMA()` 并绑定 `imu_atk_ops`，返回 `error_code_t`；`Init` 不进 Ops。DMA/时钟/NVIC 由 CubeMX 生成。

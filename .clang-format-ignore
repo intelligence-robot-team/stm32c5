@@ -10,7 +10,7 @@
 #       只会产生无意义的巨大 diff。
 #
 # 自己写的代码不用改本文件：放进
-#   Robot_Chassis_Arm_cmake/{app,module,device,platform,bsp}/
+#   Robot_Chassis_Arm_cmake/{app,module,device,bsp}/
 #   Robot_Chassis_Arm_cmake/cmake/user.cmake
 # 都不在下列清单内，会自动被格式化。
 #

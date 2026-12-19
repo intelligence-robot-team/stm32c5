@@ -58,7 +58,6 @@
 !/Robot_Chassis_Arm_cmake/app/
 !/Robot_Chassis_Arm_cmake/module/
 !/Robot_Chassis_Arm_cmake/device/
-!/Robot_Chassis_Arm_cmake/platform/
 !/Robot_Chassis_Arm_cmake/bsp/
 
 # 程序入口：虽是 CubeMX 生成的，但要提交（别人克隆后不用先跑 CubeMX2 也能编译）
@@ -70,7 +69,17 @@
 /Robot_Chassis_Arm_cmake/cmake/*
 !/Robot_Chassis_Arm_cmake/cmake/user.cmake
 
+# ---------- 3b. 放行：自有代码 Robot_Chassis_Arm/（与 CubeMX 工程目录平级） ----------
+# 这个目录 100% 是手写代码：app/ service/ module/ common/ device/ bsp/
+# + cmake/user.cmake（用户代码清单）。没有 CubeMX 生成物，所以整目录放行，
+# 不必像上面 Robot_Chassis_Arm_cmake/ 那样"先整体忽略、再逐个挑子项"。
+# 若以后这里出现生成物或临时文件，在下面补「先忽略该子项、再放行其中子项」的规则。
+!/Robot_Chassis_Arm/
+
 # ---------- 4. 忽略：CubeMX 生成的构建层 ----------
+# CubeMX2 用 DIFF 冲突策略生成时会留下 xxx_bckp 备份（本次生成产生了 530 个），
+# 内容是「生成前的原文件」，只有行尾差异，一律不入库。
+*_bckp
 # 根目录的 CMakeLists.txt / CMakePresets.json / main.c / main.h / generated/ / .settings/ / build/
 # 已被第 3 段的 /Robot_Chassis_Arm_cmake/* 覆盖，这里只需补「放行目录内部」的生成物
 /Robot_Chassis_Arm_cmake/arch/cmsis/CMakeLists.txt
