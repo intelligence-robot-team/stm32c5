@@ -2,27 +2,32 @@
 #
 # 位置：与 CubeMX 工程目录 Robot_Chassis_Arm_cmake/ 平级。
 # 用法：在 Robot_Chassis_Arm_cmake/CMakeLists.txt 末尾加一行
-#     include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/cmake/user.cmake)
+#     include(${CMAKE_CURRENT_SOURCE_DIR}/../Robot_Chassis_Arm/6_cmake/user.cmake)
 
 set(USER_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 # 源文件：按目录逐个登记，不递归、不用 GLOB
 set(USER_SOURCES
     # app
-    # ${USER_ROOT}/1_app/app_init.c
-    # ${USER_ROOT}/1_app/chassis_task.c
-    # ${USER_ROOT}/1_app/command_task.c
-    # ${USER_ROOT}/1_app/motion_control_task.c
+    ${USER_ROOT}/1_app/app_init.c
+    ${USER_ROOT}/1_app/messages/chassis_feedback.c
+    ${USER_ROOT}/1_app/topics/topics.c
+    ${USER_ROOT}/1_app/tasks/chassis_task.c
+    ${USER_ROOT}/1_app/tasks/motion_control_task.c
     # service
-    # ${USER_ROOT}/2_service/motion/motion.c
+    ${USER_ROOT}/2_service/motion/motion.c
+    ${USER_ROOT}/2_service/chassis/chassis_control.c
+    ${USER_ROOT}/2_service/chassis/chassis_odometry.c
     # common / error
     # ${USER_ROOT}/5_common/error/error_code.c
     # common / general
+    ${USER_ROOT}/5_common/general/pubsub/pubsub.c
     # ${USER_ROOT}/5_common/general/xxx.c
     # common / specific
     # ${USER_ROOT}/5_common/specific/xxx.c
     # common / algorithm
-    # ${USER_ROOT}/5_common/algorithm/pid.c
+    ${USER_ROOT}/5_common/algorithm/mecanum_kinematics.c
+    ${USER_ROOT}/5_common/algorithm/pid.c
     # ${USER_ROOT}/5_common/algorithm/filter.c
     # common / message
     # ${USER_ROOT}/5_common/message/chassis_message.c
@@ -39,9 +44,15 @@ set(USER_SOURCES
 
 set(USER_INCLUDE_DIRS
     ${USER_ROOT}/1_app
+    ${USER_ROOT}/1_app/messages
+    ${USER_ROOT}/1_app/topics
+    ${USER_ROOT}/1_app/tasks
     ${USER_ROOT}/2_service/motion
+    ${USER_ROOT}/2_service/chassis
     ${USER_ROOT}/5_common/error
     ${USER_ROOT}/5_common/general
+    ${USER_ROOT}/5_common/general/pubsub
+    ${USER_ROOT}/5_common/type
     ${USER_ROOT}/5_common/specific
     ${USER_ROOT}/5_common/algorithm
     ${USER_ROOT}/5_common/message
