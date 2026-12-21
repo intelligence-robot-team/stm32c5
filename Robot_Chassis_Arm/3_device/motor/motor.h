@@ -25,8 +25,8 @@ extern "C" {
  *
  * 位置读取流程（异步请求 + 读时解析）：
  *   Motor_RequestPosition() 只发 0x36 查询；
- *   BSP 的 CAN 接收回调只做简单格式判断并把原始应答帧放入缓冲（不解析）；
- *   Motor_ReadPosition() 经 Ops 转发给子类：有新帧时解析最新一帧并更新缓存，
+ *   BSP 的 CAN 接收回调调 Can_PushRxFrame，驱动做槽位过滤并拷入 Can 槽位缓冲；
+ *   Motor_ReadPosition() 经 Ops 转发给子类：用 Can_Read 取自己的帧后做 ZDT 解析并更新缓存，
  *   读比写快（没有新帧）时沿用上一周期缓存；从未收到有效帧时返回 ERR_NO_DATA。
  */
 typedef struct Motor Motor;

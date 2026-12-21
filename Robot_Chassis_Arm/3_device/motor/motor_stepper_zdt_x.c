@@ -6,8 +6,8 @@
  * 串口自由协议帧：Addr | 功能码 | 数据 ... | 0x6B（多字节大端）。
  * CAN 封装：扩展帧 ID = (Addr << 8) | 包序号，数据域去掉首字节 Addr。
  * 速度帧 9 字节（CAN 数据 8 字节），单位为 0.1 RPM。
- * 接收侧：CAN 回调只做简单格式判断并把原始 0x36 应答帧存入子类缓存，
- *         数值解析推迟到 Motor_ReadPosition()。
+ * 发送时叶子直接组 CanFrame 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame，
+ * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验与数值换算。
  ******************************************************************************
  */
 
@@ -26,7 +26,7 @@ static error_code_t x_set_speed(Motor *motor, float speed_rpm)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
     uint8_t dir;
-    uint8_t frame[8];
+    CanFrame frame;
     float   magnitude;
     long    raw;
 
@@ -68,89 +68,55 @@ static error_code_t x_set_speed(Motor *motor, float speed_rpm)
 
     /* F6 | DIR | ACC_H | ACC_L | VEL_H | VEL_L | SYNC | 6B -> CAN 数据 8 字节
      * 注意 X 固件加速度在前、速度在后，与 Emm 相反。 */
-    frame[0] = ZDT_X_FUNC_SPEED;
-    frame[1] = dir;
-    frame[2] = (uint8_t)((self->config.acc_rpm_per_s >> 8) & 0xFFU);
-    frame[3] = (uint8_t)(self->config.acc_rpm_per_s & 0xFFU);
-    frame[4] = (uint8_t)(((uint16_t)raw >> 8) & 0xFFU);
-    frame[5] = (uint8_t)((uint16_t)raw & 0xFFU);
-    frame[6] = 0x00U; /* SYNC：立即执行 */
-    frame[7] = ZDT_X_CHECKSUM;
-    return Motor_CAN_SendFrame(&self->base, self->node_id, frame, (uint8_t)sizeof(frame));
+    frame.id       = (uint32_t)self->base.node_id << 8; /* 包序号固定 0 */
+    frame.extended = 1U;
+    frame.len      = 8U;
+    frame.data[0]  = ZDT_X_FUNC_SPEED;
+    frame.data[1]  = dir;
+    frame.data[2]  = (uint8_t)((self->config.acc_rpm_per_s >> 8) & 0xFFU);
+    frame.data[3]  = (uint8_t)(self->config.acc_rpm_per_s & 0xFFU);
+    frame.data[4]  = (uint8_t)(((uint16_t)raw >> 8) & 0xFFU);
+    frame.data[5]  = (uint8_t)((uint16_t)raw & 0xFFU);
+    frame.data[6]  = 0x00U; /* SYNC：立即执行 */
+    frame.data[7]  = ZDT_X_CHECKSUM;
+    return Can_Write(self->base.can, &frame);
 }
 
 static error_code_t x_request_position(Motor *motor)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
-    uint8_t frame[2];
+    CanFrame frame;
 
     /* 只发送 0x36 查询，不等待应答；应答进接收缓存，由 Motor_ReadPosition 解析。 */
-    frame[0] = ZDT_X_FUNC_READ_POS;
-    frame[1] = ZDT_X_CHECKSUM;
-    return Motor_CAN_SendFrame(&self->base, self->node_id, frame, (uint8_t)sizeof(frame));
+    frame.id       = (uint32_t)self->base.node_id << 8; /* 包序号固定 0 */
+    frame.extended = 1U;
+    frame.len      = 2U;
+    frame.data[0]  = ZDT_X_FUNC_READ_POS;
+    frame.data[1]  = ZDT_X_CHECKSUM;
+    return Can_Write(self->base.can, &frame);
 }
 
-error_code_t Motor_StepperZDT_X_OnRxFrame(Motor_StepperZDT_X *self,
-                                          uint32_t can_id, const uint8_t *data, uint8_t len)
-{
-    uint8_t i;
-
-    if ((self == NULL) || (data == NULL))
-    {
-        return ERR_PARAM;
-    }
-
-    /* 简单格式判断：CAN 扩展帧 ID = (节点地址 << 8) | 包序号，位置应答包序号为 0 */
-    if (len != ZDT_X_POS_FRAME_LEN)
-    {
-        return ERR_DATA;
-    }
-    if ((can_id & 0xFFU) != 0x00U)
-    {
-        return ERR_DATA;
-    }
-    if ((uint8_t)((can_id >> 8) & 0xFFU) != self->node_id)
-    {
-        return ERR_DATA;
-    }
-
-    /* CAN 数据域（已去掉地址）：36 | SIGN | POS[4] | 6B */
-    if ((data[0] != ZDT_X_FUNC_READ_POS) ||
-        (data[1] > 0x01U) ||
-        (data[6] != ZDT_X_CHECKSUM))
-    {
-        return ERR_DATA;
-    }
-
-    /* 原样存入子类缓存（单槽，后来帧覆盖旧帧），全部字节写完后再置新帧标志 */
-    for (i = 0U; i < ZDT_X_POS_FRAME_LEN; i++)
-    {
-        self->rx_frame[i] = data[i];
-    }
-    self->rx_frame_new = true;
-    return ERR_OK;
-}
-
-/* 读取时解析原始帧：X 固件 0.1° / count，3600 count = 电机轴一圈。 */
-static bool x_decode_position(const uint8_t *frame, float *position_rev)
+/* 读取时解析 CanFrame 的 ZDT 数据域：X 固件 0.1° / count，3600 count = 电机轴一圈。 */
+static bool x_decode_position(const CanFrame *frame, float *position_rev)
 {
     uint32_t raw;
 
     if ((frame == NULL) || (position_rev == NULL) ||
-        (frame[0] != ZDT_X_FUNC_READ_POS) ||
-        (frame[1] > 0x01U) ||
-        (frame[6] != ZDT_X_CHECKSUM))
+        (frame->len != ZDT_X_POS_FRAME_LEN) ||
+        (frame->data[0] != ZDT_X_FUNC_READ_POS) ||
+        (frame->data[1] > 0x01U) ||
+        (frame->data[6] != ZDT_X_CHECKSUM))
     {
         return false;
     }
 
-    raw = ((uint32_t)frame[2] << 24) |
-          ((uint32_t)frame[3] << 16) |
-          ((uint32_t)frame[4] << 8)  |
-          ((uint32_t)frame[5]);
+    raw = ((uint32_t)frame->data[2] << 24) |
+          ((uint32_t)frame->data[3] << 16) |
+          ((uint32_t)frame->data[4] << 8)  |
+          ((uint32_t)frame->data[5]);
 
     *position_rev = (float)raw / ZDT_X_COUNTS_PER_REV;
-    if (frame[1] == 0x01U)
+    if (frame->data[1] == 0x01U)
     {
         *position_rev = -(*position_rev);
     }
@@ -160,30 +126,22 @@ static bool x_decode_position(const uint8_t *frame, float *position_rev)
 static error_code_t x_read_position(Motor *motor, float *position_rev)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
-    uint8_t  frame[ZDT_X_POS_FRAME_LEN];
-    uint32_t primask;
-    bool     has_new = false;
-    uint8_t  i;
-    float    rev;
+    CanFrame     frame;
+    error_code_t ret;
+    float        rev;
 
-    /* 有新帧才在临界区拷出并清标志；无新帧（读比写快）时沿用基类上一周期缓存 */
-    primask = __get_PRIMASK();
-    __disable_irq();
-    if (self->rx_frame_new)
+    ret = Can_Read(self->base.can, self->base.rx_slot, &frame);
+    if (ret == ERR_OK)
     {
-        for (i = 0U; i < ZDT_X_POS_FRAME_LEN; i++)
+        if (x_decode_position(&frame, &rev))
         {
-            frame[i] = self->rx_frame[i];
+            motor->position_rev   = rev;
+            motor->position_valid = true;
         }
-        self->rx_frame_new = false;
-        has_new            = true;
     }
-    __set_PRIMASK(primask);
-
-    if (has_new && x_decode_position(frame, &rev))
+    else if (ret != ERR_NO_DATA)
     {
-        motor->position_rev   = rev;
-        motor->position_valid = true;
+        return ret;
     }
 
     if (!motor->position_valid)
@@ -203,26 +161,24 @@ static const MotorOps x_ops =
 };
 
 error_code_t Motor_StepperZDT_X_Init(Motor_StepperZDT_X *self,
-                                     hal_fdcan_handle_t *bus,
+                                     Can *can,
                                      uint8_t node_id,
                                      const Motor_StepperZDT_XConfig_t *config)
 {
     error_code_t ret;
 
-    if ((self == NULL) || (bus == NULL) || (config == NULL) || (node_id == 0U))
+    if ((self == NULL) || (can == NULL) || (config == NULL) || (node_id == 0U))
     {
         return ERR_PARAM;
     }
 
-    ret = Motor_CAN_Init(&self->base, bus);
+    ret = Motor_CAN_Init(&self->base, can, node_id);
     if (ret != ERR_OK)
     {
         return ret;
     }
 
-    self->node_id       = node_id;
     self->config        = *config;
-    self->rx_frame_new  = false;
     self->base.base.ops = &x_ops;
     return ERR_OK;
 }

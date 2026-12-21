@@ -11,6 +11,8 @@ STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯
 | [外设及硬件映射.md](外设及硬件映射.md) | CubeMX 已配外设、板级映射表、占位项、资源冲突、重生成注意事项 | 原理图到位、改 .ioc2 时 |
 | [电机协议_ZDT_X.md](电机协议_ZDT_X.md) | 张大头 Emm / X 双固件帧格式、应答格式、CAN 映射、单位换算 | 协议核对或换驱动器时 |
 | [电机设计_当前实现.md](电机设计_当前实现.md) | 电机 device 层当前代码结构与接收/读取流程 | 电机 device 接口或实现变化时 |
+| [CAN驱动设计_当前实现.md](CAN驱动设计_当前实现.md) | CAN 驱动抽象：一个 Can 对应一路 FDCAN，订阅槽位、单缓冲/双缓冲/环形缓冲、`Can_PushRxFrame` 中断入口 | CAN 驱动接口、槽位或缓冲模式变化时 |
+| [通用缓冲区.md](通用缓冲区.md) | 通用 RingBuffer / DoubleBuffer：纯逻辑、调用方提供存储和临界区；CAN 槽位直接调用 | 缓冲区接口或并发约定变化时 |
 | [IMU协议_ATK.md](IMU协议_ATK.md) | 正点原子陀螺仪的帧格式、校验算法、参考实现差异、待确认项 | 型号或协议核对后 |
 | [IMU双缓冲实现.md](IMU双缓冲实现.md) | UART DMA + IDLE 收帧、原始帧双缓冲、读时解析、并发分析 | IMU 接收或缓冲实现调整时 |
 | [PubSub设计.md](PubSub设计.md) | 通用发布订阅模块的数据结构、FreeRTOS API、并发、内存与项目用法 | PubSub 接口或策略变化时 |
@@ -32,12 +34,13 @@ STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯
 ## 当前基线（2026-12-19）
 
 - 代码根目录已按层编号：`1_app/`、`2_service/`、`3_device/`、`4_bsp/`、`5_common/`；**不设 `module` 层**，原先的整合类模块（运动学等）并入 `2_service/`；不设 `platform` 层。
-- `5_common/` 已分层：`error/`（`error_code.h`，6 个通用错误码）、`general/`（与项目无关的通用模块，现有 `container_of.h`）、`specific/`（项目专用公共模块）、`algorithm/`（通用算法）、`message/`（项目消息）；`cmake/user.cmake` 按子目录分别加 include 路径。
-- `3_device/motor/` 已实现并编译通过：`Motor` 基类（`SetSpeed`/`RequestPosition`/`ReadPosition` 全返回 `error_code_t`）、`Motor_CAN` 中间类（总线 + 公共发送 `Motor_CAN_SendFrame`）、Emm/X 协议子类（单槽原始帧缓存 `rx_frame[7]` + `rx_frame_new`，中断侧 `OnRxFrame` 只校验并存帧，`ReadPosition` 读时解析并更新基类缓存 `position_rev`/`position_valid`）。
-- `3_device/imu/` 已实现并编译通过：`IMU` 基类（`GetAngle`/`SetAngle` 返回 `error_code_t`）、`Imu_ATK` 子类（双缓冲保存 11 字节**原始姿态帧** `rx_frame[2][11]`，中断侧 `Imu_ATK_OnRx` 只拆帧/校验/写槽并置 `new_frame_pending`，读取时交换下标并解析 int16 角度，缓存到 `raw_deg`/`raw_valid`，再叠加 `offset_deg` 并 wrap）。
+- `5_common/` 已分层：`error/`（`error_code.h`，6 个通用错误码）、`general/`（与项目无关的通用模块，现有 `container_of.h`、`buffer/` 的通用环形/双缓冲及 CAN 内部单缓冲）、`specific/`（项目专用公共模块）、`algorithm/`（通用算法）、`message/`（项目消息）；`cmake/user.cmake` 按子目录分别加 include 路径。
+- 2026-12-21 新增 `3_device/can/`（`can.c/.h`）：一个 `Can` 对应一路 FDCAN，提供 `Can_Init/Can_Write/Can_Read/Can_Subscribe`、槽位内单缓冲/双缓冲/环形缓冲、中断入口 `Can_PushRxFrame`；已编译链接并接入 `Motor_CAN` 与两个 ZDT 子类，CLI/BSP 尚未接入。详见 [CAN驱动设计_当前实现.md](CAN驱动设计_当前实现.md)。
+- `3_device/motor/` 已接入 Can 抽象并编译通过：`Motor` 基类（`SetSpeed`/`RequestPosition`/`ReadPosition` 全返回 `error_code_t`）、`Motor_CAN` 持有 `Can *can`/`rx_slot`/`node_id`（`Motor_CAN_Init` 调 `Motor_Init` + `Can_Subscribe`）、Emm/X 协议子类（自己组 `CanFrame` 直接调 `Can_Write`；`ReadPosition` 用 `Can_Read` 取 `CanFrame` 后做 ZDT 校验/换算；原 `rx_frame[7]`/`OnRxFrame` 已删除）。详见 [电机设计_当前实现.md](电机设计_当前实现.md)。
+- `3_device/imu/` 已实现并编译通过：`IMU` 基类（`GetAngle`/`SetAngle` 返回 `error_code_t`）、`Imu_ATK` 子类（`DoubleBuffer rx_buf` + `rx_storage[2][11]` 保存 11 字节**原始姿态帧**，中断侧 `Imu_ATK_OnRx` 拆帧/校验后 `DoubleBuffer_Push`，读取侧在临界区 `DoubleBuffer_Read` 拷出并解析 int16 角度，缓存到 `raw_deg`/`raw_valid`，再叠加 `offset_deg` 并 wrap）。
 - 设备层规则：Ops 只放任务侧运行时多态接口（不含 `Init`、不含中断入口）；`Init` 按类链式调用；中断入口是子类公开函数、由 BSP 调用；CubeMX 生成时钟/引脚/外设基础配置/DMA/NVIC/IRQHandler，device `Init` 只用传入句柄做运行期动作（启动总线/启动 ToIdle DMA）。
 - `4_bsp/`（`board_init.c`、`board_config.h`、`board_callback.c`）、`1_app/` 业务代码、`2_service/` 业务服务仍待实现；`main.c` 仍为 `mx_system_init()` 后空循环。
-- 电机链路已定为 FDCAN2 经典 CAN 1 Mbps、扩展帧 ID；`Motor_CAN_Init` 只调用 `HAL_FDCAN_Start()`（CubeMX 生成配置）。CAN1 规划为 CAN FD 且与电机总线物理独立，参数和树莓派桥接协议仍待定。
+- 电机链路已定为 FDCAN2 经典 CAN 1 Mbps、扩展帧 ID；`Can_Init`（BSP 调一次）在总线 IDLE 时调用 `HAL_FDCAN_Start()`（CubeMX 生成配置），`Motor_CAN_Init` 只做 `Motor_Init` + `Can_Subscribe`。CAN1 规划为 CAN FD 且与电机总线物理独立，参数和树莓派桥接协议仍待定。
 - Emm_V5.0 为当前电机固件默认值，并保留 X 固件实现分支。IMU UART/型号待原理图确认。
 - 已通过构建验证：`cmake --build build/debug_GCC_STM32C593RGT6`。
 

@@ -19,6 +19,8 @@ set(USER_SOURCES
     # ${USER_ROOT}/5_common/error/error_code.c
     # common / general
     # ${USER_ROOT}/5_common/general/xxx.c
+    ${USER_ROOT}/5_common/general/buffer/ring_buffer.c
+    ${USER_ROOT}/5_common/general/buffer/double_buffer.c
     # common / specific
     # ${USER_ROOT}/5_common/specific/xxx.c
     # common / algorithm
@@ -29,6 +31,7 @@ set(USER_SOURCES
     # middleware（6_middleware）：FreeRTOS-Plus-CLI 命令行解释器
     ${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c
     # device
+    ${USER_ROOT}/3_device/can/can.c
     ${USER_ROOT}/3_device/motor/motor.c
     ${USER_ROOT}/3_device/motor/motor_can.c
     ${USER_ROOT}/3_device/motor/motor_stepper_zdt_emm.c
@@ -44,10 +47,12 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/2_service/motion
     ${USER_ROOT}/5_common/error
     ${USER_ROOT}/5_common/general
+    ${USER_ROOT}/5_common/general/buffer
     ${USER_ROOT}/5_common/specific
     ${USER_ROOT}/5_common/algorithm
     ${USER_ROOT}/5_common/message
     ${USER_ROOT}/6_middleware/freertos_cli
+    ${USER_ROOT}/3_device/can
     ${USER_ROOT}/3_device/motor
     ${USER_ROOT}/3_device/imu
     ${USER_ROOT}/4_bsp

@@ -1,5 +1,12 @@
 # IMU 原始帧双缓冲：思路与实现
 
+> **实现更新（2026-12-22）**：`Imu_ATK` 的手写双缓冲已替换为 `5_common/general/buffer/double_buffer` 的 `DoubleBuffer`。当前结构是 `DoubleBuffer rx_buf; uint8_t rx_storage[2][IMU_ATK_ANGLE_FRAME_LEN];`：
+> - `Imu_ATK_Init` 调 `DoubleBuffer_Init(&self->rx_buf, self->rx_storage, 11)`；
+> - `Imu_ATK_OnRx` 校验通过后调 `DoubleBuffer_Push(&self->rx_buf, &buf[i])`；
+> - `imu_atk_read_raw` 在临界区调 `DoubleBuffer_Read(&self->rx_buf, frame)`（内部交换 read_idx/write_idx、清 `new_frame_pending` 并拷出 11 字节到局部），恢复中断后在临界区外解码/备份 `raw_deg`。
+>
+> `read_idx`/`write_idx`/`new_frame_pending` 现在都在通用 `DoubleBuffer` 内部，叶子不再直接访问。下面的手写结构、字段和代码段落保留作思路说明，**已不再对应当前 `imu_atk.c`**。
+
 > 本文讲两个缓冲区如何保存**原始姿态帧**、发布和读取，不讲零位校准算法本身。
 > 对应代码：`Robot_Chassis_Arm/3_device/imu/imu.h/.c`、`imu_atk.h/.c`（2026-12-19）。
 
