@@ -130,15 +130,15 @@ error_code_t Motor_StepperZDT_Emm_OnRxFrame(Motor_StepperZDT_Emm *self,
         self->rx_frame[i] = data[i];
     }
     self->rx_frame_new = true;
-    return ERR_OK;
+    return ERR_NONE;
 }
 
-/* 读取时解析原始帧：65536 count = 电机轴一圈。 */
-static bool emm_decode_position(const uint8_t *frame, float *position_rev)
+/* 读取时解析原始帧为 32 位补码计数编码：Emm 65536 count = 电机轴一圈。 */
+static bool emm_decode_raw_code(const uint8_t *frame, uint32_t *raw_code)
 {
-    uint32_t raw;
+    uint32_t mag;
 
-    if ((frame == NULL) || (position_rev == NULL) ||
+    if ((frame == NULL) || (raw_code == NULL) ||
         (frame[0] != ZDT_EMM_FUNC_READ_POS) ||
         (frame[1] > 0x01U) ||
         (frame[6] != ZDT_EMM_CHECKSUM))
@@ -146,29 +146,28 @@ static bool emm_decode_position(const uint8_t *frame, float *position_rev)
         return false;
     }
 
-    raw = ((uint32_t)frame[2] << 24) |
+    mag = ((uint32_t)frame[2] << 24) |
           ((uint32_t)frame[3] << 16) |
           ((uint32_t)frame[4] << 8)  |
           ((uint32_t)frame[5]);
 
-    *position_rev = (float)raw / ZDT_EMM_COUNTS_PER_REV;
-    if (frame[1] == 0x01U)
-    {
-        *position_rev = -(*position_rev);
-    }
+    /* 符号 + 幅值 → 模 2^32 补码编码（负数取 0 - mag） */
+    *raw_code = (frame[1] == 0x01U) ? (uint32_t)(0U - mag) : mag;
     return true;
 }
 
-static error_code_t emm_read_position(Motor *motor, float *position_rev)
+/* 有新帧时在临界区拷出并交基类更新连续计数与增量；无新帧时 delta 清 0。 */
+static error_code_t emm_take_position(Motor *motor)
 {
     Motor_StepperZDT_Emm *self = container_of(motor, Motor_StepperZDT_Emm, base.base);
     uint8_t  frame[ZDT_EMM_POS_FRAME_LEN];
     uint32_t primask;
     bool     has_new = false;
     uint8_t  i;
-    float    rev;
+    uint32_t raw_code;
 
-    /* 有新帧才在临界区拷出并清标志；无新帧（读比写快）时沿用基类上一周期缓存 */
+    motor->delta_rev = 0.0f;
+
     primask = __get_PRIMASK();
     __disable_irq();
     if (self->rx_frame_new)
@@ -182,19 +181,53 @@ static error_code_t emm_read_position(Motor *motor, float *position_rev)
     }
     __set_PRIMASK(primask);
 
-    if (has_new && emm_decode_position(frame, &rev))
+    if (!has_new)
     {
-        motor->position_rev   = rev;
-        motor->position_valid = true;
+        return ERR_NONE;
     }
+    if (!emm_decode_raw_code(frame, &raw_code))
+    {
+        return ERR_DATA;
+    }
+    if (!Motor_UpdatePositionCode(motor, raw_code, ZDT_EMM_COUNTS_PER_REV))
+    {
+        return ERR_DATA;
+    }
+    return ERR_NONE;
+}
 
+static error_code_t emm_read_position(Motor *motor, float *position_rev)
+{
+    error_code_t err = emm_take_position(motor);
+
+    if (err != ERR_NONE)
+    {
+        return err;
+    }
     if (!motor->position_valid)
     {
         return ERR_NO_DATA;
     }
 
     *position_rev = motor->position_rev;
-    return ERR_OK;
+    return ERR_NONE;
+}
+
+static error_code_t emm_read_delta(Motor *motor, float *delta_rev)
+{
+    error_code_t err = emm_take_position(motor);
+
+    if (err != ERR_NONE)
+    {
+        return err;
+    }
+    if (!motor->position_valid)
+    {
+        return ERR_NO_DATA;
+    }
+
+    *delta_rev = motor->delta_rev;
+    return ERR_NONE;
 }
 
 static const MotorOps emm_ops =
@@ -202,6 +235,7 @@ static const MotorOps emm_ops =
     .SetSpeed        = emm_set_speed,
     .RequestPosition = emm_request_position,
     .ReadPosition    = emm_read_position,
+    .ReadDelta       = emm_read_delta,
 };
 
 error_code_t Motor_StepperZDT_Emm_Init(Motor_StepperZDT_Emm *self,
@@ -217,7 +251,7 @@ error_code_t Motor_StepperZDT_Emm_Init(Motor_StepperZDT_Emm *self,
     }
 
     ret = Motor_CAN_Init(&self->base, bus);
-    if (ret != ERR_OK)
+    if (ret != ERR_NONE)
     {
         return ret;
     }
@@ -226,5 +260,5 @@ error_code_t Motor_StepperZDT_Emm_Init(Motor_StepperZDT_Emm *self,
     self->config        = *config;
     self->rx_frame_new  = false;
     self->base.base.ops = &emm_ops;
-    return ERR_OK;
+    return ERR_NONE;
 }

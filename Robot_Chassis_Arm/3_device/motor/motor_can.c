@@ -29,7 +29,7 @@ error_code_t Motor_CAN_Init(Motor_CAN *self, hal_fdcan_handle_t *bus)
         return ERR_PARAM;
     }
 
-    if (Motor_Init(&self->base) != ERR_OK)
+    if (Motor_Init(&self->base) != ERR_NONE)
     {
         return ERR_FAIL;
     }
@@ -41,7 +41,7 @@ error_code_t Motor_CAN_Init(Motor_CAN *self, hal_fdcan_handle_t *bus)
     state = HAL_FDCAN_GetState(bus);
     if (state == HAL_FDCAN_STATE_ACTIVE)
     {
-        return ERR_OK;
+        return ERR_NONE;
     }
     if (state != HAL_FDCAN_STATE_IDLE)
     {
@@ -52,7 +52,7 @@ error_code_t Motor_CAN_Init(Motor_CAN *self, hal_fdcan_handle_t *bus)
         return ERR_FAIL;
     }
 
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 error_code_t Motor_CAN_SendFrame(Motor_CAN *self, uint8_t node_id, const uint8_t *data, uint8_t len)
@@ -80,5 +80,5 @@ error_code_t Motor_CAN_SendFrame(Motor_CAN *self, uint8_t node_id, const uint8_t
     status  = HAL_FDCAN_ReqTransmitMsgFromFIFOQ(self->bus, &header, data);
     motor_can_irq_restore(primask);
 
-    return (status == HAL_OK) ? ERR_OK : ERR_FAIL;
+    return (status == HAL_OK) ? ERR_NONE : ERR_FAIL;
 }

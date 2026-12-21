@@ -18,7 +18,7 @@ error_code_t Imu_Init(IMU *self)
     self->offset_deg.x_deg = 0.0f;
     self->offset_deg.y_deg = 0.0f;
     self->offset_deg.z_deg = 0.0f;
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 error_code_t Imu_GetAngle(IMU *self, ImuAngle_t *angle)

@@ -188,7 +188,7 @@ static error_code_t imu_atk_get_angle(IMU *base, ImuAngle_t *angle)
     angle->x_deg = imu_atk_wrap_deg(raw.x_deg + base->offset_deg.x_deg);
     angle->y_deg = imu_atk_wrap_deg(raw.y_deg + base->offset_deg.y_deg);
     angle->z_deg = imu_atk_wrap_deg(raw.z_deg + base->offset_deg.z_deg);
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
@@ -204,7 +204,7 @@ static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
     base->offset_deg.x_deg = imu_atk_wrap_deg(angle->x_deg - raw.x_deg);
     base->offset_deg.y_deg = imu_atk_wrap_deg(angle->y_deg - raw.y_deg);
     base->offset_deg.z_deg = imu_atk_wrap_deg(angle->z_deg - raw.z_deg);
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 static const ImuOps imu_atk_ops =
@@ -220,7 +220,7 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
         return ERR_PARAM;
     }
 
-    if (Imu_Init(&self->base) != ERR_OK)
+    if (Imu_Init(&self->base) != ERR_NONE)
     {
         return ERR_FAIL;
     }
@@ -242,5 +242,5 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
     }
 
     self->base.ops = &imu_atk_ops;
-    return ERR_OK;
+    return ERR_NONE;
 }

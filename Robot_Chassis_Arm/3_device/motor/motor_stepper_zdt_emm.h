@@ -43,7 +43,7 @@ error_code_t Motor_StepperZDT_Emm_Init(Motor_StepperZDT_Emm *self,
 
 /* 中断侧入口：判断节点地址/帧长/功能码/校验字节，格式正常才把原始 0x36 应答帧
  * 写入子类缓存并置位新帧标志；残缺或非法帧不写入、不置位。不做数值解析。
- * 返回 ERR_OK 表示已收下该帧；ERR_DATA 表示非目标帧/格式不合法；ERR_PARAM 表示空指针。 */
+ * 返回 ERR_NONE 表示已收下该帧；ERR_DATA 表示非目标帧/格式不合法；ERR_PARAM 表示空指针。 */
 error_code_t Motor_StepperZDT_Emm_OnRxFrame(Motor_StepperZDT_Emm *self,
                                             uint32_t can_id, const uint8_t *data, uint8_t len);
 

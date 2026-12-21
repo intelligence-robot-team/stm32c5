@@ -10,7 +10,7 @@
 
 typedef enum
 {
-    ERR_OK      = 0,  /* 成功 */
+    ERR_NONE    = 0,  /* 无错误（成功） */
     ERR_FAIL    = -1, /* 通用失败（HAL 返回失败等） */
     ERR_PARAM   = -2, /* 参数非法 / 空指针 */
     ERR_STATE   = -3, /* 对象状态不允许（ops 未绑定、总线未就绪等） */
