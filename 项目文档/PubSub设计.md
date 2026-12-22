@@ -51,8 +51,8 @@ typedef enum
     PUBSUB_LATEST
 } PubSubPolicy_t;
 
-typedef struct PubSubTopic Topic_t;
-typedef struct PubSubSubscriber Subscriber_t;
+typedef struct PubSubTopic PubSubTopic_t;
+typedef struct PubSubSubscriber PubSubSubscriber_t;
 
 struct PubSubSubscriber
 {
@@ -64,14 +64,16 @@ struct PubSubSubscriber
 struct PubSubTopic
 {
     size_t msg_size;
-    Subscriber_t *subs[PUBSUB_MAX_SUBSCRIBERS];
+    PubSubSubscriber_t *subs[PUBSUB_MAX_SUBSCRIBERS];
     UBaseType_t sub_count;
     SemaphoreHandle_t lock;    /* 发布锁，NULL 表示未初始化 */
     StaticSemaphore_t lock_ctrl;
 };
 ```
 
-`Topic_t` 保存消息大小、订阅表、发布锁及静态控制块，不缓存业务消息。`Subscriber_t` 只保留订阅后仍需要的内容：队列句柄、静态控制块和投递策略。队列长度、消息大小和存储区只在 `PubSub_Subscribe()` 中用于校验和创建，创建成功后由 FreeRTOS 保存，不再重复存放。
+`PubSubTopic_t` 保存消息大小、订阅表、发布锁及静态控制块，不缓存业务消息。`PubSubSubscriber_t` 只保留订阅后仍需要的内容：队列句柄、静态控制块和投递策略。队列长度、消息大小和存储区只在 `PubSub_Subscribe()` 中用于校验和创建，创建成功后由 FreeRTOS 保存，不再重复存放。
+
+类型名统一带 `PubSub` 前缀（`PubSubTopic_t` / `PubSubSubscriber_t`），与项目业务层 `topics` 中的 Topic 概念区分，避免在全局 C 命名空间产生歧义。
 
 调用方提供 Queue 的数据存储区。其容量至少为 `queue_len × topic->msg_size` 字节，且生命周期必须覆盖 Subscriber 的整个使用期。静态 Queue 创建需要控制块和消息数据区两部分内存。
 
@@ -101,24 +103,24 @@ typedef struct
     UBaseType_t fail;    /* 投递失败数 */
 } PubSubResult_t;
 
-PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size);
+PubSubStatus_t PubSub_TopicInit(PubSubTopic_t *topic, size_t msg_size);
 
 PubSubStatus_t PubSub_Subscribe(
-    Topic_t *topic,
-    Subscriber_t *sub,
+    PubSubTopic_t *topic,
+    PubSubSubscriber_t *sub,
     UBaseType_t queue_len,
     PubSubPolicy_t policy,
     uint8_t *buf,
     size_t buf_size);
 
 PubSubStatus_t PubSub_Publish(
-    Topic_t *topic,
+    PubSubTopic_t *topic,
     const void *msg,
     TickType_t lock_wait,
     PubSubResult_t *res);
 
 PubSubStatus_t PubSub_Receive(
-    Subscriber_t *sub,
+    PubSubSubscriber_t *sub,
     void *out_msg,
     TickType_t wait);
 ```
@@ -200,7 +202,7 @@ Queue 消息数据区精确计算为：
 Σ(每个订阅者创建时的 queue_len × Topic.msg_size)
 ```
 
-总 RAM 还需加上每个 Subscriber 的 `StaticQueue_t`、每个 Topic 的 `StaticSemaphore_t`、Topic 元数据及 `PUBSUB_MAX_SUBSCRIBERS` 个指针。控制块大小由当前 FreeRTOS 配置决定，使用目标编译器测量 `sizeof(StaticQueue_t)`、`sizeof(StaticSemaphore_t)` 和 `sizeof(Topic_t)`。
+总 RAM 还需加上每个 Subscriber 的 `StaticQueue_t`、每个 Topic 的 `StaticSemaphore_t`、Topic 元数据及 `PUBSUB_MAX_SUBSCRIBERS` 个指针。控制块大小由当前 FreeRTOS 配置决定，使用目标编译器测量 `sizeof(StaticQueue_t)`、`sizeof(StaticSemaphore_t)` 和 `sizeof(PubSubTopic_t)`。
 
 例如 `sizeof(ChassisCmd_t)=24` 时，底盘 LATEST 队列长度 1、监控 FIFO 队列长度 8 的消息数据区为 `24 + 8 × 24 = 216` 字节，此外还需两份 Queue 控制块和 Topic 控制块。
 
@@ -210,16 +212,16 @@ Queue 消息数据区精确计算为：
 
 ```c
 /* app/topics/topics.h */
-extern Topic_t g_topic_chassis;
-extern Subscriber_t g_sub_chassis;
-extern Subscriber_t g_sub_monitor;
+extern PubSubTopic_t g_topic_chassis;
+extern PubSubSubscriber_t g_sub_chassis;
+extern PubSubSubscriber_t g_sub_monitor;
 PubSubStatus_t Topics_Init(void);
 
 /* app/topics/topics.c */
-Topic_t g_topic_chassis;
+PubSubTopic_t g_topic_chassis;
 
-Subscriber_t g_sub_chassis;
-Subscriber_t g_sub_monitor;
+PubSubSubscriber_t g_sub_chassis;
+PubSubSubscriber_t g_sub_monitor;
 static uint8_t s_chassis_buf[sizeof(ChassisCmd_t)];
 static uint8_t s_monitor_buf[8U * sizeof(ChassisCmd_t)];
 

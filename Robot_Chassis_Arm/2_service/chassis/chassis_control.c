@@ -8,6 +8,7 @@
 #include "chassis_control.h"
 #include "chassis_config.h"
 #include "mecanum_kinematics.h"
+#include "math_utils.h"
 
 static const MecanumGeometry_t s_geometry =
 {
@@ -27,19 +28,6 @@ static const float s_wheel_dir_sign[MECANUM_WHEEL_NUM] =
 
 static Motor *s_motors[MECANUM_WHEEL_NUM];
 static bool   s_initialized;
-
-static float chassis_control_clamp_rpm(float rpm)
-{
-    if (rpm > CHASSIS_MAX_MOTOR_RPM)
-    {
-        return CHASSIS_MAX_MOTOR_RPM;
-    }
-    if (rpm < -CHASSIS_MAX_MOTOR_RPM)
-    {
-        return -CHASSIS_MAX_MOTOR_RPM;
-    }
-    return rpm;
-}
 
 static bool chassis_control_dir_sign_valid(void)
 {
@@ -116,7 +104,8 @@ error_code_t ChassisControl_SetBodyVelocity(const MecanumVelocity_t *velocity)
     /* 逐轮方向符号：电机方向反装的轮子在这里翻转目标转速 */
     for (i = 0U; i < MECANUM_WHEEL_NUM; i++)
     {
-        wheel_rpm[i] = chassis_control_clamp_rpm(wheel_rpm[i] * s_wheel_dir_sign[i]);
+        wheel_rpm[i] = Math_Clamp(wheel_rpm[i] * s_wheel_dir_sign[i],
+                                  -CHASSIS_MAX_MOTOR_RPM, CHASSIS_MAX_MOTOR_RPM);
     }
 
     /* 四个电机都尝试下发，避免某个失败导致其余保持旧速度 */
@@ -149,7 +138,9 @@ error_code_t ChassisControl_SetWheelSpeed(const float motor_rpm[MECANUM_WHEEL_NU
     /* 四轮直控：不下发逆解、不乘方向符号，只按电机轴 RPM 限幅后下发 */
     for (i = 0U; i < MECANUM_WHEEL_NUM; i++)
     {
-        err = Motor_SetSpeed(s_motors[i], chassis_control_clamp_rpm(motor_rpm[i]));
+        err = Motor_SetSpeed(s_motors[i],
+                             Math_Clamp(motor_rpm[i], -CHASSIS_MAX_MOTOR_RPM,
+                                        CHASSIS_MAX_MOTOR_RPM));
         if ((err != ERR_NONE) && (ret == ERR_NONE))
         {
             ret = err;

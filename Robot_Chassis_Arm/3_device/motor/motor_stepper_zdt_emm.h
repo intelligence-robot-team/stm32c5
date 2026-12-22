@@ -14,7 +14,7 @@
 extern "C" {
 #endif
 
-#define ZDT_EMM_POS_FRAME_LEN 7U /* 36 | SIGN | POS[4] | 6B */
+
 
 typedef struct
 {

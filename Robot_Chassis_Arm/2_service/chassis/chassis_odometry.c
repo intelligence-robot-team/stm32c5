@@ -8,6 +8,7 @@
 #include "chassis_odometry.h"
 #include "chassis_config.h"
 #include "mecanum_kinematics.h"
+#include "math_utils.h"
 #include <math.h>
 
 #define CHASSIS_PI      3.14159265358979323846f
@@ -40,19 +41,6 @@ typedef struct
 } ChassisOdometry_t;
 
 static ChassisOdometry_t s_odom;
-
-static float chassis_wrap_deg(float deg)
-{
-    while (deg > 180.0f)
-    {
-        deg -= 360.0f;
-    }
-    while (deg < -180.0f)
-    {
-        deg += 360.0f;
-    }
-    return deg;
-}
 
 static bool chassis_odometry_dir_sign_valid(void)
 {
@@ -117,7 +105,7 @@ error_code_t ChassisOdometry_SetWorldPose(const MecanumPose_t *pose)
 
     s_odom.pose.x_mm       = pose->x_mm;
     s_odom.pose.y_mm       = pose->y_mm;
-    s_odom.pose.yaw_deg    = chassis_wrap_deg(pose->yaw_deg);
+    s_odom.pose.yaw_deg    = Math_WrapDeg180(pose->yaw_deg);
     s_odom.need_baseline   = true; /* 下一次成功 Update 重新对齐 IMU 航向与位置基线 */
     return ERR_NONE;
 }
@@ -173,15 +161,15 @@ error_code_t ChassisOdometry_Update(void)
      *    本周期电机增量被消费但不计入位姿（作为新起点） */
     if (s_odom.need_baseline)
     {
-        s_odom.yaw_offset_deg = chassis_wrap_deg(s_odom.pose.yaw_deg -
-                                                 chassis_wrap_deg(imu_angle.z_deg));
+        s_odom.yaw_offset_deg = Math_WrapDeg180(s_odom.pose.yaw_deg -
+                                                Math_WrapDeg180(imu_angle.z_deg));
         s_odom.need_baseline  = false;
         return ERR_NONE;
     }
 
     /* 4. 当前世界系航向取 IMU z 轴；用一周期内的最短角差求中点航向 */
-    float world_yaw_deg = chassis_wrap_deg(imu_angle.z_deg + s_odom.yaw_offset_deg);
-    float dyaw_deg      = chassis_wrap_deg(world_yaw_deg - s_odom.pose.yaw_deg);
+    float world_yaw_deg = Math_WrapDeg180(imu_angle.z_deg + s_odom.yaw_offset_deg);
+    float dyaw_deg      = Math_WrapDeg180(world_yaw_deg - s_odom.pose.yaw_deg);
     float yaw_mid_rad   = (s_odom.pose.yaw_deg + 0.5f * dyaw_deg) * CHASSIS_DEG2RAD;
 
     /* 5. 电机增量 rev → 各轮位移增量 mm（乘方向符号）→ 车体系位移增量 dvx/dvy */

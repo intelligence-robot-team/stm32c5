@@ -16,6 +16,7 @@
 #define ZDT_EMM_FUNC_SPEED         0xF6U
 #define ZDT_EMM_FUNC_READ_POS      0x36U
 #define ZDT_EMM_CHECKSUM           0x6BU
+#define ZDT_EMM_POS_FRAME_LEN      7U /* 36 | SIGN | POS[4] | 6B */
 
 #define ZDT_EMM_MAX_RPM            3000.0f
 #define ZDT_EMM_RAW_MAX_1RPM       3000L  /* S_Vel_IS=Disable：raw = RPM */

@@ -20,7 +20,7 @@
 #include "FreeRTOS.h"
 #include "task.h"
 #include "app_config.h"
-#include "app_time.h"
+#include "time_service.h"
 #include "chassis_cmd.h"
 #include "chassis_feedback.h"
 #include "topics.h"
@@ -88,7 +88,7 @@ static void chassis_task_entry(void *arg)
         }
 
         memset(&feedback, 0, sizeof(feedback));
-        feedback.stamp_ms   = App_NowMs();
+        feedback.stamp_ms   = Time_NowMs();
         feedback.odom_err   = odom_err;
         feedback.cmd_active = false;
         feedback.cmd_mode   = CHASSIS_MODE_BODY;

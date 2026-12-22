@@ -9,6 +9,7 @@
  */
 
 #include "imu_atk.h"
+#include "math_utils.h"
 
 #define IMU_ATK_HEADER_0        0x55U
 #define IMU_ATK_HEADER_1        0x55U
@@ -29,19 +30,6 @@ static uint32_t imu_atk_irq_save(void)
 static void imu_atk_irq_restore(uint32_t primask)
 {
     __set_PRIMASK(primask);
-}
-
-static float imu_atk_wrap_deg(float deg)
-{
-    while (deg > 180.0f)
-    {
-        deg -= 360.0f;
-    }
-    while (deg < -180.0f)
-    {
-        deg += 360.0f;
-    }
-    return deg;
 }
 
 /* 中断侧：只做拆帧与简单格式判断（帧头/长度/校验和），完整姿态角帧 Push 进通用
@@ -161,9 +149,9 @@ static error_code_t imu_atk_get_angle(IMU *base, ImuAngle_t *angle)
         return ERR_NO_DATA;
     }
 
-    angle->x_deg = imu_atk_wrap_deg(raw.x_deg + base->offset_deg.x_deg);
-    angle->y_deg = imu_atk_wrap_deg(raw.y_deg + base->offset_deg.y_deg);
-    angle->z_deg = imu_atk_wrap_deg(raw.z_deg + base->offset_deg.z_deg);
+    angle->x_deg = Math_WrapDeg180(raw.x_deg + base->offset_deg.x_deg);
+    angle->y_deg = Math_WrapDeg180(raw.y_deg + base->offset_deg.y_deg);
+    angle->z_deg = Math_WrapDeg180(raw.z_deg + base->offset_deg.z_deg);
     return ERR_NONE;
 }
 
@@ -177,9 +165,9 @@ static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
         return ERR_NO_DATA;
     }
 
-    base->offset_deg.x_deg = imu_atk_wrap_deg(angle->x_deg - raw.x_deg);
-    base->offset_deg.y_deg = imu_atk_wrap_deg(angle->y_deg - raw.y_deg);
-    base->offset_deg.z_deg = imu_atk_wrap_deg(angle->z_deg - raw.z_deg);
+    base->offset_deg.x_deg = Math_WrapDeg180(angle->x_deg - raw.x_deg);
+    base->offset_deg.y_deg = Math_WrapDeg180(angle->y_deg - raw.y_deg);
+    base->offset_deg.z_deg = Math_WrapDeg180(angle->z_deg - raw.z_deg);
     return ERR_NONE;
 }
 

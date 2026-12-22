@@ -75,7 +75,7 @@ struct Imu_ATK
 
 **③ 返回与备份**
 
-`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `wrap_deg(raw + offset_deg)` 输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = wrap_deg(target - raw)`。两者都经 `->base.ops` 的 `GetAngle` / `SetAngle` 返回 `error_code_t`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_NONE`）。
+`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `Math_WrapDeg180(raw + offset_deg)`（通用数学工具）输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = Math_WrapDeg180(target - raw)`。两者都经 `->base.ops` 的 `GetAngle` / `SetAngle` 返回 `error_code_t`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_NONE`）。
 
 ## 5. 时序
 
@@ -195,9 +195,9 @@ static error_code_t imu_atk_get_angle(IMU *base, ImuAngle_t *angle)
 
     if (!imu_atk_read_raw(self, &raw)) return ERR_NO_DATA;
 
-    angle->x_deg = imu_atk_wrap_deg(raw.x_deg + base->offset_deg.x_deg);
-    angle->y_deg = imu_atk_wrap_deg(raw.y_deg + base->offset_deg.y_deg);
-    angle->z_deg = imu_atk_wrap_deg(raw.z_deg + base->offset_deg.z_deg);
+    angle->x_deg = Math_WrapDeg180(raw.x_deg + base->offset_deg.x_deg);
+    angle->y_deg = Math_WrapDeg180(raw.y_deg + base->offset_deg.y_deg);
+    angle->z_deg = Math_WrapDeg180(raw.z_deg + base->offset_deg.z_deg);
     return ERR_NONE;
 }
 
@@ -208,9 +208,9 @@ static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
 
     if (!imu_atk_read_raw(self, &raw)) return ERR_NO_DATA;
 
-    base->offset_deg.x_deg = imu_atk_wrap_deg(angle->x_deg - raw.x_deg);
-    base->offset_deg.y_deg = imu_atk_wrap_deg(angle->y_deg - raw.y_deg);
-    base->offset_deg.z_deg = imu_atk_wrap_deg(angle->z_deg - raw.z_deg);
+    base->offset_deg.x_deg = Math_WrapDeg180(angle->x_deg - raw.x_deg);
+    base->offset_deg.y_deg = Math_WrapDeg180(angle->y_deg - raw.y_deg);
+    base->offset_deg.z_deg = Math_WrapDeg180(angle->z_deg - raw.z_deg);
     return ERR_NONE;
 }
 ```

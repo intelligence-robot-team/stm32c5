@@ -9,11 +9,16 @@
 #include "topics.h"
 #include "chassis_task.h"
 #include "motion_control_task.h"
+#include "time_service.h"
 #include "FreeRTOS.h"
 #include "task.h"
 
 error_code_t App_Init(void)
 {
+    if (Time_Init() != ERR_NONE)
+    {
+        return ERR_FAIL;
+    }
     if (Topics_Init() != PUBSUB_OK)
     {
         return ERR_FAIL;

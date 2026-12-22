@@ -23,15 +23,6 @@ extern "C" {
  *   位置  Motor_ReadPosition / position_rev ：圈（rev，电机轴连续累计转数，带符号）
  *   增量  Motor_ReadDelta / delta_rev ：圈（rev，本次新帧相对上次新帧的增量）
  * 协议内部的 0.1 RPM、65536 count/rev、3600 count/rev 等换算全部封装在子类内部。
- *
- * 位置读取流程（异步请求 + 读时解析）：
- *   Motor_RequestPosition() 只发 0x36 查询；
- *   BSP 的 CAN 接收回调调 Can_PushRxFrame，驱动做槽位过滤并拷入 Can 槽位缓冲；
- *   Motor_ReadPosition() / Motor_ReadDelta() 经 Ops 转发给子类：
- *     - 用 Can_Read 取自己的帧；有新帧时解析为 32 位原始计数并交基类做模 2^32 差分，累计到 int64_t 连续计数；
- *     - Motor_ReadPosition 输出连续累计 rev（驱动器的清零/回绕跳变被类内部吸收）；
- *     - Motor_ReadDelta 输出本次新增的 delta_rev（无新帧返回 0，从未有效返回 ERR_NO_DATA）。
- *   读比写快（没有新帧）时沿用上一周期缓存；从未收到有效帧时返回 ERR_NO_DATA。
  */
 typedef struct Motor Motor;
 

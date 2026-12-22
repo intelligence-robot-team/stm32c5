@@ -11,6 +11,7 @@
 #include "chassis_control.h"
 #include "chassis_odometry.h"
 #include "pid.h"
+#include "math_utils.h"
 #include <math.h>
 #include <string.h>
 
@@ -53,32 +54,6 @@ typedef struct
 } MotionState_t;
 
 static MotionState_t s_motion;
-
-static float motion_wrap_deg(float deg)
-{
-    while (deg > 180.0f)
-    {
-        deg -= 360.0f;
-    }
-    while (deg < -180.0f)
-    {
-        deg += 360.0f;
-    }
-    return deg;
-}
-
-static float motion_clamp(float value, float min_value, float max_value)
-{
-    if (value > max_value)
-    {
-        return max_value;
-    }
-    if (value < min_value)
-    {
-        return min_value;
-    }
-    return value;
-}
 
 /* 把世界系速度按当前航向旋转成车体系速度，并把线速度矢量限幅到最大模长 */
 static void motion_world_to_body(float vx_world, float vy_world, float yaw_deg,
@@ -147,7 +122,7 @@ static void motion_traj_plan(const MecanumPose_t *current)
         tr->trans_done  = true;
     }
 
-    dyaw = motion_wrap_deg(s_motion.target_pose.yaw_deg - current->yaw_deg);
+    dyaw = Math_WrapDeg180(s_motion.target_pose.yaw_deg - current->yaw_deg);
     if (fabsf(dyaw) <= 1e-3f)
     {
         tr->yaw_ref_deg  = s_motion.target_pose.yaw_deg;
@@ -156,7 +131,7 @@ static void motion_traj_plan(const MecanumPose_t *current)
     }
     else
     {
-        tr->yaw_ref_deg  = motion_wrap_deg(current->yaw_deg);
+        tr->yaw_ref_deg  = Math_WrapDeg180(current->yaw_deg);
         tr->wz_ref_deg_s = 0.0f;
         tr->yaw_done     = false;
     }
@@ -195,7 +170,7 @@ static void motion_traj_step_translation(MotionTraj_t *tr, float dt_s)
     v_bound = (brake < MOTION_TRAJ_MAX_LINEAR_MM_S) ? brake : MOTION_TRAJ_MAX_LINEAR_MM_S;
     v_step  = MOTION_TRAJ_MAX_LIN_ACCEL_MM_S2 * dt_s;
     v_old   = tr->v_ref_mm_s;
-    tr->v_ref_mm_s += motion_clamp(v_bound - tr->v_ref_mm_s, -v_step, v_step);
+    tr->v_ref_mm_s += Math_Clamp(v_bound - tr->v_ref_mm_s, -v_step, v_step);
     if (tr->v_ref_mm_s < 0.0f)
     {
         tr->v_ref_mm_s = 0.0f;
@@ -240,7 +215,7 @@ static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s)
         return;
     }
 
-    rem     = motion_wrap_deg(s_motion.target_pose.yaw_deg - tr->yaw_ref_deg);
+    rem     = Math_WrapDeg180(s_motion.target_pose.yaw_deg - tr->yaw_ref_deg);
     abs_rem = fabsf(rem);
     if (abs_rem <= 1e-3f)
     {
@@ -256,7 +231,7 @@ static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s)
     w_bound = sign * ((brake < MOTION_TRAJ_MAX_ANGULAR_DEG_S) ? brake : MOTION_TRAJ_MAX_ANGULAR_DEG_S);
     w_step  = MOTION_TRAJ_MAX_ANG_ACCEL_DEG_S2 * dt_s;
     w_old   = tr->wz_ref_deg_s;
-    tr->wz_ref_deg_s += motion_clamp(w_bound - tr->wz_ref_deg_s, -w_step, w_step);
+    tr->wz_ref_deg_s += Math_Clamp(w_bound - tr->wz_ref_deg_s, -w_step, w_step);
     tr->alpha_ref_deg_s2 = (tr->wz_ref_deg_s - w_old) / dt_s;
 
     yaw_inc = tr->wz_ref_deg_s * dt_s;
@@ -270,7 +245,7 @@ static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s)
     }
     else
     {
-        tr->yaw_ref_deg = motion_wrap_deg(tr->yaw_ref_deg + yaw_inc);
+        tr->yaw_ref_deg = Math_WrapDeg180(tr->yaw_ref_deg + yaw_inc);
     }
 }
 
@@ -281,7 +256,7 @@ static error_code_t motion_move_to_pose_step(const MecanumPose_t *pose, float dt
     MotionTraj_t *tr          = &s_motion.traj;
     float         ex_target   = s_motion.target_pose.x_mm - pose->x_mm;
     float         ey_target   = s_motion.target_pose.y_mm - pose->y_mm;
-    float         eyaw_target = motion_wrap_deg(s_motion.target_pose.yaw_deg - pose->yaw_deg);
+    float         eyaw_target = Math_WrapDeg180(s_motion.target_pose.yaw_deg - pose->yaw_deg);
     float         ex_ref;
     float         ey_ref;
     float         eyaw_ref;
@@ -317,7 +292,7 @@ static error_code_t motion_move_to_pose_step(const MecanumPose_t *pose, float dt
     /* 3) 反馈：误差 = 参考位姿（梯形轨迹当前期望值） − 实际位姿（里程计） */
     ex_ref   = tr->ref_x_mm - pose->x_mm;
     ey_ref   = tr->ref_y_mm - pose->y_mm;
-    eyaw_ref = motion_wrap_deg(tr->yaw_ref_deg - pose->yaw_deg);
+    eyaw_ref = Math_WrapDeg180(tr->yaw_ref_deg - pose->yaw_deg);
 
     corr_x   = MOTION_TRAJ_POS_FB_KP * ex_ref;
     corr_y   = MOTION_TRAJ_POS_FB_KP * ey_ref;
@@ -329,8 +304,8 @@ static error_code_t motion_move_to_pose_step(const MecanumPose_t *pose, float dt
         corr_x *= scale;
         corr_y *= scale;
     }
-    wz_corr = motion_clamp(MOTION_TRAJ_YAW_FB_KP * eyaw_ref,
-                           -MOTION_TRAJ_YAW_CORR_MAX_DEG_S, MOTION_TRAJ_YAW_CORR_MAX_DEG_S);
+    wz_corr = Math_Clamp(MOTION_TRAJ_YAW_FB_KP * eyaw_ref,
+                         -MOTION_TRAJ_YAW_CORR_MAX_DEG_S, MOTION_TRAJ_YAW_CORR_MAX_DEG_S);
 
     /* 4) 前馈（参考速度 + 速度环滞后补偿 tau*dv/dt）+ 反馈，合成世界系速度后下发给车体系 */
     v_ff = tr->v_ref_mm_s + MOTION_TRAJ_LAG_COMP_S * tr->acc_ref_mm_s2;
@@ -341,8 +316,8 @@ static error_code_t motion_move_to_pose_step(const MecanumPose_t *pose, float dt
     wz_ff    = tr->wz_ref_deg_s + MOTION_TRAJ_LAG_COMP_S * tr->alpha_ref_deg_s2;
     vx_world = tr->dir_x * v_ff + corr_x;
     vy_world = tr->dir_y * v_ff + corr_y;
-    wz_deg_s = motion_clamp(wz_ff + wz_corr,
-                            -MOTION_MAX_ANGULAR_DEG_S, MOTION_MAX_ANGULAR_DEG_S);
+    wz_deg_s = Math_Clamp(wz_ff + wz_corr,
+                          -MOTION_MAX_ANGULAR_DEG_S, MOTION_MAX_ANGULAR_DEG_S);
 
     motion_world_to_body(vx_world, vy_world, pose->yaw_deg, &vx_body, &vy_body);
     out->vx_mm_s  = vx_body;
@@ -408,7 +383,7 @@ error_code_t Motion_MoveToPose(const MecanumPose_t *target_pose)
 
     s_motion.target_pose.x_mm    = target_pose->x_mm;
     s_motion.target_pose.y_mm    = target_pose->y_mm;
-    s_motion.target_pose.yaw_deg = motion_wrap_deg(target_pose->yaw_deg);
+    s_motion.target_pose.yaw_deg = Math_WrapDeg180(target_pose->yaw_deg);
     Pid_Reset(&s_motion.pid_x);
     Pid_Reset(&s_motion.pid_y);
     Pid_Reset(&s_motion.pid_yaw);
@@ -442,7 +417,7 @@ error_code_t Motion_SetHeadingSpeed(float vx_mm_s, float vy_mm_s, float heading_
 
     s_motion.target_vx  = vx_mm_s;
     s_motion.target_vy  = vy_mm_s;
-    s_motion.target_yaw = motion_wrap_deg(heading_deg);
+    s_motion.target_yaw = Math_WrapDeg180(heading_deg);
     Pid_Reset(&s_motion.pid_yaw);
     s_motion.mode = MOTION_MODE_HEADING_SPEED;
     return ERR_NONE;
@@ -522,8 +497,8 @@ static error_code_t motion_compute_output(float dt_s, MecanumVelocity_t *out)
 
     case MOTION_MODE_HEADING_SPEED:
     {
-        float eyaw     = motion_wrap_deg(s_motion.target_yaw - pose.yaw_deg);
-        float wz_deg_s = Pid_Update(&s_motion.pid_yaw, eyaw, dt_s);
+        float eyaw     = Math_WrapDeg180(s_motion.target_yaw - pose.yaw_deg);
+        float wz_deg_s = Pid_UpdatePosition(&s_motion.pid_yaw, eyaw, dt_s);
 
         /* 车体 vx/vy 平移（可前进/后退/横移/斜向），yaw 闭环转到并保持目标角度 */
         motion_output_set(out, s_motion.target_vx, s_motion.target_vy,
@@ -535,9 +510,9 @@ static error_code_t motion_compute_output(float dt_s, MecanumVelocity_t *out)
     {
         float vx_body;
         float vy_body;
-        float wz = motion_clamp(s_motion.world_velocity.wz_rad_s,
-                                -MOTION_MAX_ANGULAR_DEG_S * MOTION_DEG2RAD,
-                                MOTION_MAX_ANGULAR_DEG_S * MOTION_DEG2RAD);
+        float wz = Math_Clamp(s_motion.world_velocity.wz_rad_s,
+                              -MOTION_MAX_ANGULAR_DEG_S * MOTION_DEG2RAD,
+                              MOTION_MAX_ANGULAR_DEG_S * MOTION_DEG2RAD);
 
         motion_world_to_body(s_motion.world_velocity.vx_mm_s,
                              s_motion.world_velocity.vy_mm_s,

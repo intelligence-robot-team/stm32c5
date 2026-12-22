@@ -1,4 +1,4 @@
-﻿# 项目文档索引
+# 项目文档索引
 
 STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯一来源，原始方案已拆分为下列专题文档。待决定与验证事项统一记录在 [待确认问题.md](待确认问题.md)。
 
@@ -34,10 +34,11 @@ STM32C593RGT6 底盘 + 机械臂控制工程。本目录是方案与决策的唯
 
 ## 当前基线（2026-12-20）
 
-- `5_common/general/pubsub/` 已实现并编译通过：`Topic_t`/`Subscriber_t` 静态存储、FIFO/LATEST 策略、`PubSub_TopicInit`/`Subscribe`/`Publish`/`Receive`；FreeRTOS 开启 `configSUPPORT_STATIC_ALLOCATION=1`、堆 32768、栈溢出检测 2、malloc 失败钩子 1。
+- `5_common/general/pubsub/` 已实现并编译通过：`PubSubTopic_t`/`PubSubSubscriber_t` 静态存储、FIFO/LATEST 策略、`PubSub_TopicInit`/`Subscribe`/`Publish`/`Receive`；FreeRTOS 开启 `configSUPPORT_STATIC_ALLOCATION=1`、堆 32768、栈溢出检测 2、malloc 失败钩子 1。`Topic`/`Subscriber` 类型统一带 `PubSub` 前缀，避免与业务 Topic 混淆。
 - `1_app/` 已实现（2026-12-21 重构后部分 TU 单独编译通过）：`app_init.c/.h`（初始化 + 调度器 + RTOS 钩子）、`topics/`（`g_topic_chassis_cmd`/`g_topic_motion_cmd` LATEST、`g_topic_remote_cmd` FIFO 预留）、`messages/`（`ChassisCmd_t`、`MotionCmd_t`、`RemoteCmdDto_t`、`Chassis_Feedback_t` 双缓冲）、`tasks/`（`chassis_task`、`motion_control_task`）。`chassis_task` 是唯一的电机命令执行者与唯一的 `ChassisOdometry_Update()` 调用者；`motion_control_task` 用 `Motion_UpdateVelocity()` 算车体速度后发布 `ChassisCmd_t`（BODY）给 `chassis_task`，不再直接驱动电机。**两个任务都不做心跳/命令超时判断**：`chassis_task` 持续执行最后一条命令，`motion_control_task` 持续执行直到新运动命令、STOP 或 MoveToPose 到位；只有显式 STOP/新命令才能改变输出。`MotionCmd_t.cmd_id` 为内部新命令编号：新一次执行意图 +1，同一执行意图的重复下发保持不变。内部消息不带外部 `seq`。**原 `command_task` 与 `app_control`（控制源/驱动路径仲裁、`motion_active`）均已删除**：通讯改由队友的 CLI 方案负责，`RemoteCmdDto_t`/`g_topic_remote_cmd` 预留保留。`chassis_control` 新增 `ChassisControl_SetWheelSpeed`（四轮直控）并按 `CHASSIS_MAX_MOTOR_RPM`（暂定 3000）限幅。
 - 代码根目录已按层编号：`1_app/`、`2_service/`、`3_device/`、`4_bsp/`、`5_common/`；**不设 `module` 层**，原先的整合类模块（运动学等）并入 `2_service/`；不设 `platform` 层。
-- `5_common/` 已分层：`error/`（`error_code.h`，6 个通用错误码）、`general/`（与项目无关的通用模块：`container_of.h`、`buffer/` 的通用 `RingBuffer`/`ByteRingBuffer`/`DoubleBuffer`、`pubsub/`）、`type/`（跨文件共享结构体，现有 `mecanum_types.h`）、`specific/`（项目专用公共模块）、`algorithm/`（通用算法，现有 `mecanum_kinematics.c/.h`、`pid.c/.h`）、`message/`（项目消息）；`6_cmake/user.cmake` 按子目录分别加 include 路径。
+- `5_common/` 已分层：`error/`（`error_code.h`，6 个通用错误码）、`general/`（与项目业务无关、可复用的基础组件/工具，不等同“所有通用代码”：`container_of.h`、`general/buffer/` 的 `RingBuffer`/`ByteRingBuffer`/`DoubleBuffer`、`general/math/math_utils/math_utils.h` 的 `Math_Clamp`/`Math_WrapDeg180`（以上仅依赖 C 标准库）、依赖 FreeRTOS 的 `general/pubsub/`）、`type/`（跨文件共享结构体，现有 `mecanum_types.h`）、`specific/`（项目专用公共模块）、`algorithm/`（通用算法，现有 `mecanum_kinematics.c/.h`、`pid.c/.h`）、`filter/`（通用滤波器：`kalman.c/.h` 一维角度+陀螺零偏卡尔曼、`lowpass.c/.h` 一阶/二阶低通）、`message/`（项目消息）；`6_cmake/user.cmake` 按子目录分别加 include 路径。
+- 2026-12-23：在 `5_common/general/math/math_utils/math_utils.h` 抽出两个 header-only 通用数学工具：`Math_Clamp`（标量限幅）与 `Math_WrapDeg180`（角度折到 `[-180, 180]`）。motion 的本地 `motion_clamp`/`motion_wrap_deg`、chassis_control 的 RPM 限幅、chassis_odometry 和 imu_atk 的角度折返全部改为复用这两个函数；π / `DEG2RAD` 常量暂不合并。
 - 2026-12-21 新增 `3_device/can/`（`can.c/.h`）：一个 `Can` 对应一路 FDCAN，提供 `Can_Init/Can_Write/Can_Read/Can_Subscribe`、槽位内单缓冲/双缓冲/环形缓冲（环形另有连续字节流 `ByteRingBuffer`）、中断入口 `Can_PushRxFrame`；已接入 `Motor_CAN` 与两个 ZDT 子类，CLI/BSP 尚未接入。详见 [CAN驱动设计_当前实现.md](CAN驱动设计_当前实现.md)。
 - `3_device/motor/` 已接入 Can 抽象并编译通过：`Motor` 基类（`SetSpeed`/`RequestPosition`/`ReadPosition`/`ReadDelta` 全返回 `error_code_t`；内部 `int64_t total_counts` 连续累计，模 2^32 差分吸收回绕/跨零并输出每帧 `delta_rev`）、`Motor_CAN` 持有 `Can *can`/`rx_slot`/`node_id`（`Motor_CAN_Init` 调 `Motor_Init` + `Can_Subscribe`）、Emm/X 协议子类（自己组 `CanFrame` 直接调 `Can_Write`；`ReadPosition`/`ReadDelta` 用 `Can_Read` 取 `CanFrame` 后做 ZDT 校验/连续计数；原 `rx_frame[7]`/`OnRxFrame` 已删除）。详见 [电机设计_当前实现.md](电机设计_当前实现.md)。
 - `3_device/imu/` 已实现并编译通过：`IMU` 基类（`GetAngle`/`SetAngle` 返回 `error_code_t`）、`Imu_ATK` 子类（`DoubleBuffer rx_buf` + `rx_storage[2][11]` 保存 11 字节**原始姿态帧**，中断侧 `Imu_ATK_OnRx` 拆帧/校验后 `DoubleBuffer_Push`，读取侧在临界区 `DoubleBuffer_Read` 拷出并解析 int16 角度，缓存到 `raw_deg`/`raw_valid`，再叠加 `offset_deg` 并 wrap）。

@@ -7,7 +7,7 @@
 
 #include "pubsub.h"
 
-PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size)
+PubSubStatus_t PubSub_TopicInit(PubSubTopic_t *topic, size_t msg_size)
 {
     UBaseType_t i;
 
@@ -31,8 +31,9 @@ PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size)
     return PUBSUB_OK;
 }
 
-PubSubStatus_t PubSub_Subscribe(Topic_t *topic, Subscriber_t *sub, UBaseType_t queue_len,
-                                PubSubPolicy_t policy, uint8_t *buf, size_t buf_size)
+PubSubStatus_t PubSub_Subscribe(PubSubTopic_t *topic, PubSubSubscriber_t *sub,
+                                UBaseType_t queue_len, PubSubPolicy_t policy, uint8_t *buf,
+                                size_t buf_size)
 {
     QueueHandle_t queue;
     size_t        need;
@@ -89,7 +90,7 @@ PubSubStatus_t PubSub_Subscribe(Topic_t *topic, Subscriber_t *sub, UBaseType_t q
     return PUBSUB_OK;
 }
 
-PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_wait,
+PubSubStatus_t PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait,
                               PubSubResult_t *res)
 {
     PubSubResult_t local = {0U, 0U, 0U};
@@ -124,8 +125,8 @@ PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_w
     local.total = topic->sub_count;
     for (i = 0U; i < topic->sub_count; i++)
     {
-        Subscriber_t *sub = topic->subs[i];
-        BaseType_t    sent;
+        PubSubSubscriber_t *sub = topic->subs[i];
+        BaseType_t          sent;
 
         if (sub->policy == PUBSUB_LATEST)
         {
@@ -167,7 +168,7 @@ PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_w
     return PUBSUB_ALL_FAIL;
 }
 
-PubSubStatus_t PubSub_Receive(Subscriber_t *sub, void *out_msg, TickType_t wait)
+PubSubStatus_t PubSub_Receive(PubSubSubscriber_t *sub, void *out_msg, TickType_t wait)
 {
     if ((sub == NULL) || (out_msg == NULL))
     {

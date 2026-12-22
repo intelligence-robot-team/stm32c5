@@ -8,13 +8,13 @@
 #include "topics.h"
 #include "app_config.h"
 
-Topic_t      g_topic_chassis_cmd;
-Topic_t      g_topic_motion_cmd;
-Topic_t      g_topic_remote_cmd;
+PubSubTopic_t      g_topic_chassis_cmd;
+PubSubTopic_t      g_topic_motion_cmd;
+PubSubTopic_t      g_topic_remote_cmd;
 
-Subscriber_t g_sub_chassis_cmd;
-Subscriber_t g_sub_motion_cmd;
-Subscriber_t g_sub_remote_cmd;
+PubSubSubscriber_t g_sub_chassis_cmd;
+PubSubSubscriber_t g_sub_motion_cmd;
+PubSubSubscriber_t g_sub_remote_cmd;
 
 /* FreeRTOS 静态队列存储区要求按 portBYTE_ALIGNMENT 对齐 */
 static _Alignas(8) uint8_t s_chassis_cmd_buf[sizeof(ChassisCmd_t)];
