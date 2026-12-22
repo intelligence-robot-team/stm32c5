@@ -288,7 +288,7 @@ Emm 位置 65536 → 电机轴累计转过 1 圈
 
 Emm 子类的 `S_Vel_IS` 属性决定 raw 编码倍率，子类组帧代码读取该属性执行相应换算。配置值必须与驱动器菜单设置一致。该属性属于 Emm 子类配置，不需要上层在选择电机 RPM 接口时预先决定。
 
-轮端线速度与电机 RPM 之间按麦轮直径换算，由 `2_service/mecanum` 负责（原 module 并入 service）。Emm 默认 1 RPM 精度时，76 mm 轮子的速度步进约 3.98 mm/s；启用 0.1 RPM 后约 0.40 mm/s。此换算不属于电机设备协议。
+轮端线速度与电机 RPM 之间按麦轮直径换算，由 `2_service/chassis` 负责（原 module 并入 service）。Emm 默认 1 RPM 精度时，76 mm 轮子的速度步进约 3.98 mm/s；启用 0.1 RPM 后约 0.40 mm/s。此换算不属于电机设备协议。
 
 ## 5. 协议与计划实现的对照
 
@@ -299,7 +299,7 @@ Emm 子类的 `S_Vel_IS` 属性决定 raw 编码倍率，子类组帧代码读�
 | `FE 98 SYNC 6B` | 暂未实现 | 当前接口只保留设置速度、请求/读取位置 |
 | `36 6B` 位置查询 | `Motor_RequestPosition()` | 只发查询不等待 |
 | 位置应答接收 | `Motor_StepperZDT_Emm_OnRxFrame()` / `Motor_StepperZDT_X_OnRxFrame()` | BSP CAN 回调按节点/型号调用；校验后 7 字节原样存子类单槽 `rx_frame[7]` 并置 `rx_frame_new`（不解析、返回 `error_code_t`） |
-| 0x36 应答解析 | `Motor_ReadPosition()` → 子类 `ReadPosition` | 读取时临界区拷出单槽并清标志，有新帧才解析（Emm `/65536`、X `/3600`）更新基类 `position_rev`/`position_valid`；无新帧沿用缓存，从未有效返回 `ERR_NO_DATA` |
+| 0x36 应答解析 | `Motor_ReadPosition()`（连续累计 rev）/ `Motor_ReadDelta()`（本次增量 rev） | 读取时临界区拷出单槽并清标志，有新帧才解析 `SIGN+POS[4]` 为 32 位补码计数（Emm 65536、X 3600 count/rev）；`Motor_UpdatePositionCode()` 做模 2^32 差分并累计 int64，回绕/跨零在类内部吸收；`ReadDelta` 无新帧返回 0、从未有效返回 `ERR_NO_DATA` |
 | `Cgi_TF`/`Cgp_TF` | 待加 | 堵转保护触发后主动上报上层并停车，否则表现为静默失效 |
 
 ## 6. 未实现的部分
@@ -342,7 +342,7 @@ Emm 子类的 `S_Vel_IS` 属性决定 raw 编码倍率，子类组帧代码读�
    - 完全无应答 → 依次查：`P_Serial` 是否 CAN1_MAP、`CAN_Baud` 是否 1M、`Checksum` 是否被改、A/B 是否接反、终端电阻。
    - 回 `EE` → 帧格式错，多半是当成标准帧发了，或 DLC/数据错位。
 4. **位置累计**（C-6）：`36 6B` 手动转两圈，看回值是否单调累加到 131072 以上，还是回绕在 0~65535。
-5. **方向**（C-4）：架空，逐轮给正向电机 RPM，检查车体正方向；需要时调整 `2_service/mecanum` 的逐轮方向符号配置。
+5. **方向**（C-4）：架空，逐轮给正向电机 RPM，检查车体正方向；需要时调整 `2_service/chassis` 的逐轮方向符号配置。
 6. **速度分辨率**：经 RPM 接口给 1.0 与 1.1 RPM，`Enable` 时应分别编码为 raw 10 与 11；`Disable` 时应分别量化成 raw 1 与 1 RPM，无法区分 0.1 RPM 的变化。
 7. **堵转位**：捏住轮子，`3A 6B` 看 bit2 是否置位、bit3 是否触发保护；触发后确认 `0E 52` 能恢复。
 8. **`0x35` 回帧长度**：发 `35 6B`，数 DLC —— 5 = 无符号（手册表头对），6 = 含符号（参数说明对）。这一步决定负速解析对不对（C-5）。

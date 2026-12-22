@@ -31,6 +31,7 @@ extern "C" {
 #define CAN_DATA_MAX       8U  /* 经典 CAN 数据域最大字节数 */
 #define CAN_RX_SLOT_MAX    8U  /* 一个 Can 最多同时存在的订阅槽位数 */
 #define CAN_RX_RING_DEPTH  8U  /* 环形缓冲模式每个槽位可排队的帧数 */
+#define CAN_RX_LEN_ANY     0xFFU /* len_filter 取此值表示不限制长度 */
 
 /* 统一 CAN 帧：目前只支持经典 CAN 数据帧 */
 typedef struct
@@ -74,6 +75,7 @@ typedef struct
     uint32_t  id;        /* 过滤匹配值 */
     uint32_t  mask;      /* 参与比较的位；0 = 全收 */
     uint8_t   ext_mode;  /* 0 只收标准帧，1 只收扩展帧，2 两种都收 */
+    uint8_t   len_filter; /* 需要的 len；CAN_RX_LEN_ANY = 不限 */
     uint8_t   used;      /* 槽位是否已分配 */
     CanRxMode mode;
     union
@@ -110,11 +112,13 @@ error_code_t Can_Read(Can *self, uint8_t slot, CanFrame *out);
 /*
  * 分配一个槽位并登记该槽位的软件过滤条件和缓冲模式。
  * ext_mode: 0 标准帧 / 1 扩展帧 / 2 任意；mask: 0 表示全收。
+ * len_filter: 只收该 len 的帧（0..8）；CAN_RX_LEN_ANY = 不限长度。
  * 成功时通过 slot_out 返回槽位号（0..CAN_RX_SLOT_MAX-1）；槽满返回 ERR_STATE。
  * 只能在 Can_Init 成功之后调用；分配过程关中断，防止与接收中断冲突。
  */
 error_code_t Can_Subscribe(Can *self, uint32_t id, uint32_t mask,
-                          uint8_t ext_mode, CanRxMode mode, uint8_t *slot_out);
+                          uint8_t ext_mode, uint8_t len_filter,
+                          CanRxMode mode, uint8_t *slot_out);
 
 /*
  * 中断侧入口（名字不用 OnRx，避免被当成事件回调注册）：

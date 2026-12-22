@@ -33,15 +33,15 @@ struct Can
 | 接口 | 调用者/上下文 | 行为 |
 |---|---|---|
 | `Can_Init(Can*, hal_fdcan_handle_t*)` | BSP，每路一次 | 绑定 `hfdcan`、清空槽位 `used`；HAL 状态 IDLE 时 `HAL_FDCAN_Start`，ACTIVE 复用，失败返回错误。不配置引脚/时钟/位时序/过滤器/NVIC |
-| `Can_Subscribe(Can*, id, mask, ext_mode, mode, &slot)` | BSP/服务初始化 | 在 `rx[]` 找空闲槽位，填过滤条件与缓冲模式（双缓冲/环形调 `DoubleBuffer_Init`/`RingBuffer_Init`，单缓冲只清 `single.fresh`），返回下标；槽满 `ERR_STATE`；操作期间用 PRIMASK 保护；必须在 `Can_Init` 之后 |
+| `Can_Subscribe(Can*, id, mask, ext_mode, len_filter, mode, &slot)` | BSP/服务初始化 | 在 `rx[]` 找空闲槽位，填过滤条件（ID/类型/长度）与缓冲模式（双缓冲/环形调 `DoubleBuffer_Init`/`RingBuffer_Init`，单缓冲只清 `single.fresh`），返回下标；槽满 `ERR_STATE`；操作期间用 PRIMASK 保护；必须在 `Can_Init` 之后 |
 | `Can_Write(Can*, const CanFrame*)` | 电机叶子 / CLI（任务） | 校验 id 范围与 `len<=8`，组 `hal_fdcan_tx_header_t`（标准/扩展 ID、经典数据帧、BRS OFF、长度），用 PRIMASK 保存/关中断/恢复包住 `HAL_FDCAN_ReqTransmitMsgFromFIFOQ` |
-| `Can_PushRxFrame(Can*, id, extended, data, len)` | **BSP 的 HAL RX 回调（中断）** | 组 `CanFrame`；遍历 `used` 槽位，按 `(id^slot.id)&slot.mask==0` 且 `ext_mode` 匹配的**全部**槽位投递；双缓冲槽调 `DoubleBuffer_Push`、环形槽调 `RingBuffer_Push`、单缓冲槽直接拷 `single.frame` 并置 `single.fresh`；不延迟、不做 ZDT 解析。名字不用 OnRx，避免被当成事件回调注册 |
+| `Can_PushRxFrame(Can*, id, extended, data, len)` | **BSP 的 HAL RX 回调（中断）** | 组 `CanFrame`；遍历 `used` 槽位，按 `(id^slot.id)&slot.mask==0`、`ext_mode`、`len_filter`（`CAN_RX_LEN_ANY=0xFF` 表示不限）匹配的**全部**槽位投递；双缓冲槽调 `DoubleBuffer_Push`、环形槽调 `RingBuffer_Push`、单缓冲槽直接拷 `single.frame` 并置 `single.fresh`；不延迟、不做 ZDT 解析。名字不用 OnRx，避免被当成事件回调注册 |
 | `Can_Read(Can*, slot, CanFrame*)` | 电机叶子 / CLI（任务） | 只读自己的槽位：双缓冲在临界区调 `DoubleBuffer_Read`（交换下标并拷出）；环形在临界区调 `RingBuffer_Pop`；单缓冲在临界区判断 `single.fresh` 后拷出并清位。无新帧返回 `ERR_NO_DATA`，槽位未使用返回 `ERR_STATE` |
 
 ### 槽位配置与缓冲模式
 
-- 过滤：`ext_mode` 为 0 标准帧 / 1 扩展帧 / 2 任意；`mask` 为 0 时接受全部 ID。
-- 电机当前配置：`id = node_id << 8`、`mask = 0x0000FFFF`、`ext_mode = 1`、`CAN_RX_MODE_SINGLE`（保持原单槽语义），对应原 `OnRxFrame` 对节点与包序号 0 的检查；`frame.data[0]==0x36`、`data[1]<=1`、`data[6]==0x6B` 等 ZDT 校验仍由叶子在读时做。要换双缓冲只需把 `Motor_CAN_Init` 里的模式参数改成 `CAN_RX_MODE_DOUBLE`。
+- 过滤：`ext_mode` 为 0 标准帧 / 1 扩展帧 / 2 任意；`mask` 为 0 时接受全部 ID；`len_filter` 为 0..8 只收该长度，`CAN_RX_LEN_ANY = 0xFF` 不限长度。
+- 电机当前配置：`id = node_id << 8`、`mask = 0x0000FFFF`、`ext_mode = 1`、`len_filter = 7`、`CAN_RX_MODE_SINGLE`（保持原单槽语义），对应原 `OnRxFrame` 对节点、包序号 0 和 7 字节长度的检查；`frame.data[0]==0x36`、`data[1]<=1`、`data[6]==0x6B` 等 ZDT 校验仍由叶子在读时做。`len_filter=7` 挡住同 ID 但只有 3 字节的 F6 速度应答，避免它覆盖未读的 0x36 位置应答。要换双缓冲只需把 `Motor_CAN_Init` 里的模式参数改成 `CAN_RX_MODE_DOUBLE`。
 - CLI 预期配置（在 `g_can1` 上）：`mask = 0`、`ext_mode = 2` 或按上位机协议收窄。
 - `CAN_RX_MODE_DOUBLE`：槽位内是 `DoubleBuffer` + `CanFrame frame[2]`。**最多保留最新一帧未读**，不是队列；下标与 `new_frame_pending` 由 `DoubleBuffer` 管理，读取用 `DoubleBuffer_Read` 在临界区里交换下标、清标志并拷出，详见 [通用缓冲区.md](通用缓冲区.md)。
 - `CAN_RX_MODE_RING`：槽位内是 `RingBuffer` + `CanFrame frame[CAN_RX_RING_DEPTH]`（8）。满时**丢新帧**并递增 `dropped`；按到达顺序读出，适合 CLI 这种读得比中断慢的消费者。
@@ -62,10 +62,10 @@ HAL RX 中断 → HAL_FDCAN_RxFifo0Callback（BSP，待实现）
 
 ## 4. 接入状态
 
-已接入（2026-12-21）：
+已接入（2026-12-21 接入，2026-12-22 合并 `zdj` 的连续计数/`ReadDelta`）：
 
-1. `Motor_CAN`：不再有 `hal_fdcan_handle_t *bus`、不再直接调 HAL。结构为 `Motor base; Can *can; uint8_t rx_slot; uint8_t node_id;`；`Motor_CAN_Init(self, can, node_id)` 调 `Motor_Init` + `Can_Subscribe(can, node<<8, 0x0000FFFF, 1, CAN_RX_MODE_SINGLE, &rx_slot)`，**不调用 `Can_Init`**。`Motor_CAN_SendFrame` 已删除。
-2. Emm/X 两个子类：`Init(self, Can *can, node_id, config)` 调 `Motor_CAN_Init(&self->base, can, node_id)` 后保存 config、绑定 `self->base.base.ops`；`SetSpeed`/`RequestPosition` 自己组 `CanFrame` 后直接调 `Can_Write(self->base.can, &frame)`；`ReadPosition` 调 `Can_Read(self->base.can, self->base.rx_slot, &frame)`，再由 `*_decode_position(const CanFrame *)` 做 ZDT 的 `len==7`、`0x36`、符号、`0x6B` 校验/换算。原来的 `rx_frame[7]`、`rx_frame_new`、`node_id`、`OnRxFrame` 都已删除。`container_of` 仍是 `base.base`（`Motor` 仍是 `Motor_CAN` 第一个成员）。
+1. `Motor_CAN`：不再有 `hal_fdcan_handle_t *bus`、不再直接调 HAL。结构为 `Motor base; Can *can; uint8_t rx_slot; uint8_t node_id;`；`Motor_CAN_Init(self, can, node_id)` 调 `Motor_Init` + `Can_Subscribe(can, node<<8, 0x0000FFFF, 1, 7, CAN_RX_MODE_SINGLE, &rx_slot)`，**不调用 `Can_Init`**。`Motor_CAN_SendFrame` 已删除。
+2. Emm/X 两个子类：`Init(self, Can *can, node_id, config)` 调 `Motor_CAN_Init(&self->base, can, node_id)` 后保存 config、绑定 `self->base.base.ops`；`SetSpeed`/`RequestPosition` 自己组 `CanFrame` 后直接调 `Can_Write(self->base.can, &frame)`；`ReadPosition`/`ReadDelta` 共用 `*_take_position` 调 `Can_Read(self->base.can, self->base.rx_slot, &frame)`，用 `*_decode_raw_code(const CanFrame *)` 校验 `len==7`、`0x36`、符号、`0x6B` 并转成 32 位补码 `raw_code`，交 `Motor_UpdatePositionCode(motor, raw_code, counts_per_rev)` 做模 2^32 差分和 int64 连续累计。`MotorOps` 现为 4 项。原来的 `rx_frame[7]`、`rx_frame_new`、`node_id`、`OnRxFrame` 都已删除。`container_of` 仍是 `base.base`（`Motor` 仍是 `Motor_CAN` 第一个成员）。
 
 仍待实现：
 

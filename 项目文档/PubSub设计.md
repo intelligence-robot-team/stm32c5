@@ -1,6 +1,6 @@
 # PubSub 发布订阅模块设计
 
-> 状态：设计基线，尚未实现。
+> 状态：已实现（`5_common/general/pubsub/pubsub.c/.h` + `pubsub_config.h`，2026-12-20）。
 > 模块只提供通用 Topic、Subscriber 和广播机制，不依赖应用消息类型。项目级 Topic 与消息分别由 `1_app/topics/` 和 `1_app/messages/` 管理。
 
 ## 1. 目标与边界
@@ -28,7 +28,6 @@
 │   └── chassis_cmd.h
 └── tasks/
     ├── chassis_task.c/.h
-    ├── command_task.c/.h
     └── motion_control_task.c/.h
 ```
 
@@ -184,7 +183,7 @@ Queue 不保存 `message` 参数的地址。`PubSub_Publish()` 在调用期间�
 - LATEST 投递：`xQueueOverwrite()`
 - 接收：`xQueueReceive()`
 
-静态 API 需要 `configSUPPORT_STATIC_ALLOCATION=1`。Mutex API 还需要 `configUSE_MUTEXES=1`。FreeRTOS 的 Queue/Mutex 内部机制仍由内核实现，应用只提供静态内存并调用创建 API。工程实际使用 `Robot_Chassis_Arm_cmake/generated/middleware/FreeRTOSConfig.h`。当前 `configSUPPORT_STATIC_ALLOCATION=0U`、`configUSE_MUTEXES=1U`，因此本设计所用静态创建 API 尚不能直接调用。静态分配开关仍待决定，确认并启用前不得实现依赖静态 Queue/Mutex 的 PubSub。
+静态 API 需要 `configSUPPORT_STATIC_ALLOCATION=1`。Mutex API 还需要 `configUSE_MUTEXES=1`。FreeRTOS 的 Queue/Mutex 内部机制仍由内核实现，应用只提供静态内存并调用创建 API。工程实际使用 `Robot_Chassis_Arm_cmake/generated/middleware/FreeRTOSConfig.h`：2026-12-20 已将 `configSUPPORT_STATIC_ALLOCATION` 改为 `1U`（`configUSE_MUTEXES=1U` 原已开启），同时按已确认目标将 `configTOTAL_HEAP_SIZE` 置 32768、`configCHECK_FOR_STACK_OVERFLOW` 置 2、`configUSE_MALLOC_FAILED_HOOK` 置 1；CubeMX 重生成后须复核这些宏（见 外设及硬件映射.md 重生成检查清单）。`configKERNEL_PROVIDED_STATIC_MEMORY=1U` 时 Idle/Timer 任务静态内存由内核提供，应用无需实现 `vApplicationGet*TaskMemory`。
 
 本模块不调用 `pvPortMalloc()` 或动态创建 API。静态存储区可直接定义为：
 
@@ -266,7 +265,7 @@ if (PubSub_Receive(&g_sub_chassis, &rx_cmd, 0U) == PUBSUB_OK)
 }
 ```
 
-`command_task` 与 `motion_control_task` 的控制权判断及发布由 APP 层互斥量保护，只有当前持有控制权的来源可以发布。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替 APP 的控制权互斥。
+原 APP 层的控制源仲裁（`command_task`、`app_control`）已删除，现在采用单写者：`chassis_task` 是唯一电机命令执行者，`motion_control_task` 与 CLI 通讯层只发布 `ChassisCmd_t`；控制源与模式的互斥由 CLI 通讯层/上层负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。
 
 ## 10. 初始化顺序
 

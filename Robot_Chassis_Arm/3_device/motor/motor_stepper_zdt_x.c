@@ -7,7 +7,7 @@
  * CAN 封装：扩展帧 ID = (Addr << 8) | 包序号，数据域去掉首字节 Addr。
  * 速度帧 9 字节（CAN 数据 8 字节），单位为 0.1 RPM。
  * 发送时叶子直接组 CanFrame 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame，
- * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验与数值换算。
+ * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，并交基类做连续计数与增量。
  ******************************************************************************
  */
 
@@ -25,10 +25,10 @@
 static error_code_t x_set_speed(Motor *motor, float speed_rpm)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
-    uint8_t dir;
+    uint8_t  dir;
     CanFrame frame;
-    float   magnitude;
-    long    raw;
+    float    magnitude;
+    long     raw;
 
     if (speed_rpm != speed_rpm) /* NaN */
     {
@@ -96,12 +96,12 @@ static error_code_t x_request_position(Motor *motor)
     return Can_Write(self->base.can, &frame);
 }
 
-/* 读取时解析 CanFrame 的 ZDT 数据域：X 固件 0.1° / count，3600 count = 电机轴一圈。 */
-static bool x_decode_position(const CanFrame *frame, float *position_rev)
+/* 读取时解析 CanFrame 的 ZDT 数据域为 32 位补码计数编码：X 固件 3600 count = 电机轴一圈。 */
+static bool x_decode_raw_code(const CanFrame *frame, uint32_t *raw_code)
 {
-    uint32_t raw;
+    uint32_t mag;
 
-    if ((frame == NULL) || (position_rev == NULL) ||
+    if ((frame == NULL) || (raw_code == NULL) ||
         (frame->len != ZDT_X_POS_FRAME_LEN) ||
         (frame->data[0] != ZDT_X_FUNC_READ_POS) ||
         (frame->data[1] > 0x01U) ||
@@ -110,47 +110,78 @@ static bool x_decode_position(const CanFrame *frame, float *position_rev)
         return false;
     }
 
-    raw = ((uint32_t)frame->data[2] << 24) |
+    mag = ((uint32_t)frame->data[2] << 24) |
           ((uint32_t)frame->data[3] << 16) |
           ((uint32_t)frame->data[4] << 8)  |
           ((uint32_t)frame->data[5]);
 
-    *position_rev = (float)raw / ZDT_X_COUNTS_PER_REV;
-    if (frame->data[1] == 0x01U)
-    {
-        *position_rev = -(*position_rev);
-    }
+    /* 符号 + 幅值 → 模 2^32 补码编码（负数取 0 - mag） */
+    *raw_code = (frame->data[1] == 0x01U) ? (uint32_t)(0U - mag) : mag;
     return true;
 }
 
-static error_code_t x_read_position(Motor *motor, float *position_rev)
+/* 有新帧时经 Can_Read 取帧并交基类更新连续计数与增量；无新帧时 delta 清 0。 */
+static error_code_t x_take_position(Motor *motor)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
     CanFrame     frame;
     error_code_t ret;
-    float        rev;
+    uint32_t     raw_code;
+
+    motor->delta_rev = 0.0f;
 
     ret = Can_Read(self->base.can, self->base.rx_slot, &frame);
-    if (ret == ERR_OK)
+    if (ret == ERR_NO_DATA)
     {
-        if (x_decode_position(&frame, &rev))
-        {
-            motor->position_rev   = rev;
-            motor->position_valid = true;
-        }
+        return ERR_NONE;
     }
-    else if (ret != ERR_NO_DATA)
+    if (ret != ERR_NONE)
     {
         return ret;
     }
+    if (!x_decode_raw_code(&frame, &raw_code))
+    {
+        return ERR_DATA;
+    }
+    if (!Motor_UpdatePositionCode(motor, raw_code, ZDT_X_COUNTS_PER_REV))
+    {
+        return ERR_DATA;
+    }
+    return ERR_NONE;
+}
 
+static error_code_t x_read_position(Motor *motor, float *position_rev)
+{
+    error_code_t err = x_take_position(motor);
+
+    if (err != ERR_NONE)
+    {
+        return err;
+    }
     if (!motor->position_valid)
     {
         return ERR_NO_DATA;
     }
 
     *position_rev = motor->position_rev;
-    return ERR_OK;
+    return ERR_NONE;
+}
+
+static error_code_t x_read_delta(Motor *motor, float *delta_rev)
+{
+    error_code_t err = x_take_position(motor);
+
+    if (err != ERR_NONE)
+    {
+        return err;
+    }
+    if (!motor->position_valid)
+    {
+        return ERR_NO_DATA;
+    }
+
+    *delta_rev = motor->delta_rev;
+    return ERR_NONE;
 }
 
 static const MotorOps x_ops =
@@ -158,6 +189,7 @@ static const MotorOps x_ops =
     .SetSpeed        = x_set_speed,
     .RequestPosition = x_request_position,
     .ReadPosition    = x_read_position,
+    .ReadDelta       = x_read_delta,
 };
 
 error_code_t Motor_StepperZDT_X_Init(Motor_StepperZDT_X *self,
@@ -173,12 +205,12 @@ error_code_t Motor_StepperZDT_X_Init(Motor_StepperZDT_X *self,
     }
 
     ret = Motor_CAN_Init(&self->base, can, node_id);
-    if (ret != ERR_OK)
+    if (ret != ERR_NONE)
     {
         return ret;
     }
 
     self->config        = *config;
     self->base.base.ops = &x_ops;
-    return ERR_OK;
+    return ERR_NONE;
 }

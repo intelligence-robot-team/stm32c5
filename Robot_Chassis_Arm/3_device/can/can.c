@@ -58,7 +58,7 @@ error_code_t Can_Write(Can *self, const CanFrame *frame)
     status  = HAL_FDCAN_ReqTransmitMsgFromFIFOQ(self->hfdcan, &header, frame->data);
     can_irq_restore(primask);
 
-    return (status == HAL_OK) ? ERR_OK : ERR_FAIL;
+    return (status == HAL_OK) ? ERR_NONE : ERR_FAIL;
 }
 
 error_code_t Can_Read(Can *self, uint8_t slot, CanFrame *out)
@@ -92,7 +92,7 @@ error_code_t Can_Read(Can *self, uint8_t slot, CanFrame *out)
             s->buf.single.fresh = false;
         }
         can_irq_restore(primask);
-        return ok ? ERR_OK : ERR_NO_DATA;
+        return ok ? ERR_NONE : ERR_NO_DATA;
     }
 
     if (s->mode == CAN_RX_MODE_DOUBLE)
@@ -100,7 +100,7 @@ error_code_t Can_Read(Can *self, uint8_t slot, CanFrame *out)
         primask = can_irq_save();
         ok      = DoubleBuffer_Read(&s->buf.dbl.ctrl, out);
         can_irq_restore(primask);
-        return ok ? ERR_OK : ERR_NO_DATA;
+        return ok ? ERR_NONE : ERR_NO_DATA;
     }
 
     if (s->mode == CAN_RX_MODE_RING)
@@ -108,7 +108,7 @@ error_code_t Can_Read(Can *self, uint8_t slot, CanFrame *out)
         primask = can_irq_save();
         ok      = RingBuffer_Pop(&s->buf.ring.ctrl, out);
         can_irq_restore(primask);
-        return ok ? ERR_OK : ERR_NO_DATA;
+        return ok ? ERR_NONE : ERR_NO_DATA;
     }
 
     return ERR_STATE;
@@ -134,7 +134,7 @@ error_code_t Can_Init(Can *self, hal_fdcan_handle_t *hfdcan)
     if (state == HAL_FDCAN_STATE_ACTIVE)
     {
         self->hfdcan = hfdcan;
-        return ERR_OK;
+        return ERR_NONE;
     }
     if (state != HAL_FDCAN_STATE_IDLE)
     {
@@ -146,11 +146,12 @@ error_code_t Can_Init(Can *self, hal_fdcan_handle_t *hfdcan)
     }
 
     self->hfdcan = hfdcan;
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 error_code_t Can_Subscribe(Can *self, uint32_t id, uint32_t mask,
-                          uint8_t ext_mode, CanRxMode mode, uint8_t *slot_out)
+                          uint8_t ext_mode, uint8_t len_filter,
+                          CanRxMode mode, uint8_t *slot_out)
 {
     uint8_t  i;
     uint32_t primask;
@@ -160,6 +161,7 @@ error_code_t Can_Subscribe(Can *self, uint32_t id, uint32_t mask,
         return ERR_PARAM;
     }
     if ((ext_mode > 2U) ||
+        ((len_filter > CAN_DATA_MAX) && (len_filter != CAN_RX_LEN_ANY)) ||
         ((mode != CAN_RX_MODE_DOUBLE) && (mode != CAN_RX_MODE_RING) &&
          (mode != CAN_RX_MODE_SINGLE)))
     {
@@ -183,6 +185,7 @@ error_code_t Can_Subscribe(Can *self, uint32_t id, uint32_t mask,
         s->id       = id;
         s->mask     = mask;
         s->ext_mode = ext_mode;
+        s->len_filter = len_filter;
         s->mode     = mode;
         if (mode == CAN_RX_MODE_SINGLE)
         {
@@ -202,7 +205,7 @@ error_code_t Can_Subscribe(Can *self, uint32_t id, uint32_t mask,
 
         can_irq_restore(primask);
         *slot_out = i;
-        return ERR_OK;
+        return ERR_NONE;
     }
     can_irq_restore(primask);
 
@@ -245,6 +248,10 @@ void Can_PushRxFrame(Can *self, uint32_t id, uint8_t extended,
             continue;
         }
         if ((s->ext_mode != 2U) && (s->ext_mode != frame.extended))
+        {
+            continue;
+        }
+        if ((s->len_filter != CAN_RX_LEN_ANY) && (s->len_filter != frame.len))
         {
             continue;
         }

@@ -17,6 +17,8 @@ extern "C" {
 
 typedef struct Motor_CAN Motor_CAN;
 
+#define MOTOR_CAN_POS_FRAME_LEN 7U /* ZDT 位置应答数据域长度（Emm/X 相同） */
+
 struct Motor_CAN
 {
     Motor    base;      /* 继承 Motor 基类 */

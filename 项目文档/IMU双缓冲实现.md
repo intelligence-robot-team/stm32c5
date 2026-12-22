@@ -75,7 +75,7 @@ struct Imu_ATK
 
 **③ 返回与备份**
 
-`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `wrap_deg(raw + offset_deg)` 输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = wrap_deg(target - raw)`。两者都经 `->base.ops` 的 `GetAngle` / `SetAngle` 返回 `error_code_t`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_OK`）。
+`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `wrap_deg(raw + offset_deg)` 输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = wrap_deg(target - raw)`。两者都经 `->base.ops` 的 `GetAngle` / `SetAngle` 返回 `error_code_t`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_NONE`）。
 
 ## 5. 时序
 
@@ -198,7 +198,7 @@ static error_code_t imu_atk_get_angle(IMU *base, ImuAngle_t *angle)
     angle->x_deg = imu_atk_wrap_deg(raw.x_deg + base->offset_deg.x_deg);
     angle->y_deg = imu_atk_wrap_deg(raw.y_deg + base->offset_deg.y_deg);
     angle->z_deg = imu_atk_wrap_deg(raw.z_deg + base->offset_deg.z_deg);
-    return ERR_OK;
+    return ERR_NONE;
 }
 
 static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
@@ -211,7 +211,7 @@ static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
     base->offset_deg.x_deg = imu_atk_wrap_deg(angle->x_deg - raw.x_deg);
     base->offset_deg.y_deg = imu_atk_wrap_deg(angle->y_deg - raw.y_deg);
     base->offset_deg.z_deg = imu_atk_wrap_deg(angle->z_deg - raw.z_deg);
-    return ERR_OK;
+    return ERR_NONE;
 }
 ```
 
@@ -231,7 +231,7 @@ error_code_t Imu_SetAngle(IMU *self, const ImuAngle_t *angle);
 error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
 {
     if ((self == NULL) || (uart == NULL)) return ERR_PARAM;
-    if (Imu_Init(&self->base) != ERR_OK) return ERR_FAIL;
+    if (Imu_Init(&self->base) != ERR_NONE) return ERR_FAIL;
 
     self->read_idx          = 0U;
     self->write_idx         = 1U;
@@ -244,11 +244,11 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
         return ERR_FAIL;
 
     self->base.ops = &imu_atk_ops;
-    return ERR_OK;
+    return ERR_NONE;
 }
 ```
 
-`board_init.c` 创建 static 实例、注入 CubeMX 句柄并调 `Imu_ATK_Init(&s_imu, huart)`，检查返回 `ERR_OK` 后向上转型赋给 `IMU *g_imu`；`board_callback.c` 的 UART 空闲回调调用 `Imu_ATK_OnRx(atk, atk->dma_buf, len)` 后重挂 DMA（尚未实现）。
+`board_init.c` 创建 static 实例、注入 CubeMX 句柄并调 `Imu_ATK_Init(&s_imu, huart)`，检查返回 `ERR_NONE` 后向上转型赋给 `IMU *g_imu`；`board_callback.c` 的 UART 空闲回调调用 `Imu_ATK_OnRx(atk, atk->dma_buf, len)` 后重挂 DMA（尚未实现）。
 
 ## 8. 边界
 
@@ -271,5 +271,5 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
 | 中断里做 int16 拼装和角度换算 | 中断只拆帧/校验/存原始帧；换算在 `imu_atk_read_raw` |
 | 无解析结果备份，每次从槽重读 | 解析成功后备份到 `raw_deg`/`raw_valid`，读比写快沿用缓存 |
 | 函数名 `Imu_ATK_Parse` | 改名 `Imu_ATK_OnRx`（职责是收帧，不是完整解析） |
-| 返回 `bool` | 对外接口返回 `error_code_t`（`ERR_OK`/`ERR_PARAM`/`ERR_FAIL`/`ERR_NO_DATA`） |
+| 返回 `bool` | 对外接口返回 `error_code_t`（`ERR_NONE`/`ERR_PARAM`/`ERR_FAIL`/`ERR_NO_DATA`） |
 | `IMU_ATK_RAD_PER_COUNT` | 改名 `IMU_ATK_DEG_PER_COUNT`（值仍是 `180/32768`） |
