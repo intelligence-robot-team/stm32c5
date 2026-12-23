@@ -1,17 +1,22 @@
 /**
  ******************************************************************************
  * @file    remote_cmd.h
- * @brief   上位机遥控命令逻辑 DTO（协议参考）：物理链路（CAN1 / CAN FD 或串口）解析后填入。
- *          原 command_task 已移除，通讯改由队友的 CLI 方案负责，当前没有消费者。
+ * @brief   上位机遥控命令逻辑 DTO：物理链路（CAN1 / CAN FD 或串口）解析后放入环形缓冲区。
+ *          command_task 通过 RemoteCmdSource_Pop() 取出一条指令并分发。
  *
  * 物理帧格式（ID、字节打包）依赖 Q-1 / Q-4，尚未固定；这里只定义逻辑字段与
  * 缩放常数（对应 上位机遥控协议.md 第 3 节“建议载荷”）。
+ *
+ * seq 同时是通信心跳计数：树莓派每发送一条消息（包括重复下发的命令）必须把它加一
+ * （uint8 自然回绕）。command_task 只在 seq 相对上一条已处理消息发生变化时认定
+ * 收到新消息并刷新本地心跳计时；seq 相同的重复消息不续命。
  ******************************************************************************
  */
 
 #ifndef REMOTE_CMD_H
 #define REMOTE_CMD_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -30,11 +35,17 @@ typedef enum
 typedef struct
 {
     uint8_t mode; /* RemoteMode_t，非法值由消费者丢弃 */
-    uint8_t seq;  /* 滚动序号 0~255 */
+    uint8_t seq;  /* 心跳计数：每条发送的消息递增（0~255 回绕） */
     int16_t a;    /* 随 mode 解释的原始整数 */
     int16_t b;
     int16_t c;
 } RemoteCmdDto_t;
+
+/* 从通讯侧的遥控指令环形缓冲区取出一条待处理消息。
+ * 返回 true：out_cmd 已写入一条完整消息；返回 false：当前没有新消息。
+ * 该接口由环形缓冲区实现方提供；remote_cmd.c 中的弱符号空实现仅用于当前可编译、
+ * 未接入时保持安全停机，接入后同名强符号会覆盖它。 */
+bool RemoteCmdSource_Pop(RemoteCmdDto_t *out_cmd);
 
 /* 逻辑字段缩放（建议载荷） */
 #define REMOTE_YAW_DEG_PER_LSB  0.1f   /* mode 1/2 的 C：0.1°/LSB */

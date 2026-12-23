@@ -3,6 +3,7 @@
  * @file    chassis_cmd.h
  * @brief   底盘执行命令消息：chassis_task 消费，PubSub 按值广播（LATEST）。
  *
+ * 生产者：command_task（遥控 BODY 直通）与 motion_control_task（闭环输出速度）。
  * chassis_task 缓存最后收到的一条命令并持续执行，直到收到新命令；不做超时判断。
  * 访问规则：
  *   1. 先读 mode，再决定读 union 哪个成员，同一周期只读一个；

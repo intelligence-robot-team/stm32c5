@@ -9,6 +9,7 @@
 #include "topics.h"
 #include "chassis_task.h"
 #include "motion_control_task.h"
+#include "command_task.h"
 #include "time_service.h"
 #include "FreeRTOS.h"
 #include "task.h"
@@ -28,6 +29,10 @@ error_code_t App_Init(void)
         return ERR_FAIL;
     }
     if (MotionControlTask_Init() != ERR_NONE)
+    {
+        return ERR_FAIL;
+    }
+    if (CommandTask_Init() != ERR_NONE)
     {
         return ERR_FAIL;
     }
