@@ -4,7 +4,7 @@
  * @brief   运动控制服务：调用底盘控制与里程计，提供三种运动模式。
  *
  * 依赖 2_service/chassis 的对外接口：
- *   - ChassisOdometry_GetPose() 取世界系位姿
+ *   - ChassisOdometry_GetPose() 取世界系位姿（RequestNext 后首次调用会读取并积分）
  *   - ChassisControl_SetBodyVelocity() 下发车体速度
  *
  * 模式：

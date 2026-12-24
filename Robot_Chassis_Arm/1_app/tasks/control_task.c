@@ -4,7 +4,7 @@
  * @brief   唯一周期控制任务：读里程计、处理统一命令、算速度、唯一出口发速度。
  *
  * 固定 5 ms 一拍，顺序固定：
- *   1. ChassisOdometry_UpdateReadings()：消费已经到达的电机位置应答 + IMU，更新位姿；
+ *   1. ChassisOdometry_GetPose(&pose)：消费已经到达的电机位置应答 + IMU，更新并返回位姿；
  *   2. 从 PubSub 取最新 MotionCmd_t，按 cmd_id 去重，更新控制模式/目标；
  *   3. 按模式计算一份 MecanumVelocity_t：
  *        STOP / IDLE        → 0
@@ -160,10 +160,12 @@ static void control_task_entry(void *arg)
         error_code_t       request_err;
         MotionCmd_t        incoming;
         MecanumVelocity_t  velocity;
+        MecanumPose_t      pose;
         Chassis_Feedback_t feedback;
 
-        /* 1. 周期初：只消费上一拍已到达的数据，不等待、不发新请求。 */
-        odom_err = ChassisOdometry_UpdateReadings();
+        /* 1. 周期初：GetPose 内部只消费上一拍已到达的数据并积分，不等待、不发新请求。 */
+        memset(&pose, 0, sizeof(pose));
+        odom_err = ChassisOdometry_GetPose(&pose);
 
         /* 2. 取最新命令，按 cmd_id 去重；设置失败时不 latch，下一次心跳可重试。 */
         if (PubSub_Receive(&g_sub_motion_cmd, &incoming, 0U) == PUBSUB_OK)
@@ -237,10 +239,10 @@ static void control_task_entry(void *arg)
         feedback.velocity    = velocity;
         feedback.cmd_mode    = state.active_type;
         feedback.cmd_active  = (state.active_type != MOTION_CMD_STOP);
+        feedback.pose        = pose;
         feedback.odom_err    = odom_err;
         feedback.request_err = request_err;
         feedback.control_err = control_err;
-        (void)ChassisOdometry_GetPose(&feedback.pose);
         ChassisFeedback_Publish(&feedback);
 
         vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_CONTROL_PERIOD_MS));

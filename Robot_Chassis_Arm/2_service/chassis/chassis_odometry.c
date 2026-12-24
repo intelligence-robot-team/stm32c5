@@ -36,7 +36,9 @@ typedef struct
     IMU          *imu;                       /* 陀螺仪抽象接口，yaw 取 z_deg */
     MecanumPose_t pose;                      /* 世界系位姿：x/y mm，yaw deg */
     float         yaw_offset_deg;            /* 世界 yaw = wrap(IMU z_deg + offset) */
-    bool          need_baseline;             /* 下一次成功 Update 只对齐 IMU 航向基线 */
+    bool          need_baseline;             /* 下一次成功 GetPose 刷新只对齐 IMU 航向基线 */
+    bool          sample_pending;            /* RequestNext 后，下一次 GetPose 允许刷新一次 */
+    error_code_t  last_update_err;           /* 最近一次 GetPose 刷新时的读取结果 */
     bool          initialized;
 } ChassisOdometry_t;
 
@@ -88,6 +90,8 @@ error_code_t ChassisOdometry_Init(Motor *const motors[MECANUM_WHEEL_NUM], IMU *i
     s_odom.pose.yaw_deg   = 0.0f;
     s_odom.yaw_offset_deg = 0.0f;
     s_odom.need_baseline  = true;
+    s_odom.sample_pending = true;
+    s_odom.last_update_err = ERR_NONE;
     s_odom.initialized    = true;
     return ERR_NONE;
 }
@@ -106,11 +110,12 @@ error_code_t ChassisOdometry_SetWorldPose(const MecanumPose_t *pose)
     s_odom.pose.x_mm       = pose->x_mm;
     s_odom.pose.y_mm       = pose->y_mm;
     s_odom.pose.yaw_deg    = Math_WrapDeg180(pose->yaw_deg);
-    s_odom.need_baseline   = true; /* 下一次成功 UpdateReadings 重新对齐 IMU 航向与位置基线 */
+    s_odom.need_baseline   = true; /* 下一次成功 GetPose 刷新重新对齐 IMU 航向与位置基线 */
+    s_odom.sample_pending  = true; /* 使下一次 GetPose 重新采样 */
     return ERR_NONE;
 }
 
-error_code_t ChassisOdometry_UpdateReadings(void)
+static error_code_t chassis_odometry_update_readings(void)
 {
     error_code_t first_err = ERR_NONE;
     error_code_t err;
@@ -209,6 +214,7 @@ error_code_t ChassisOdometry_RequestNext(void)
             first_err = err;
         }
     }
+    s_odom.sample_pending = true;
     return first_err;
 }
 
@@ -223,6 +229,11 @@ error_code_t ChassisOdometry_GetPose(MecanumPose_t *pose)
         return ERR_STATE;
     }
 
+    if (s_odom.sample_pending)
+    {
+        s_odom.last_update_err = chassis_odometry_update_readings();
+        s_odom.sample_pending  = false;
+    }
     *pose = s_odom.pose;
-    return ERR_NONE;
+    return s_odom.last_update_err;
 }
