@@ -168,7 +168,7 @@ static void control_task_entry(void *arg)
         odom_err = ChassisOdometry_GetPose(&pose);
 
         /* 2. 取最新命令，按 cmd_id 去重；设置失败时不 latch，下一次心跳可重试。 */
-        if (PubSub_Receive(&g_sub_motion_cmd, &incoming, 0U) == PUBSUB_OK)
+        if (Topics_ReceiveMotionCmd(&incoming, 0U) == PUBSUB_OK)
         {
             if (!state.latched_valid ||
                 !control_cmd_same_intent(&incoming, &state.latched_cmd))

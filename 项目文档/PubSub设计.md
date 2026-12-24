@@ -210,66 +210,55 @@ Queue 消息数据区精确计算为：
 
 ## 9. 项目用法
 
-示意 Topic 声明和订阅初始化：
+项目里的 Topic / Subscriber 对象是 `topics.c` 的私有 `static` 存储，`topics.h` 只声明初始化和收发函数，不暴露全局对象：
 
 ```c
 /* app/topics/topics.h */
-extern Topic_t g_topic_chassis;
-extern Subscriber_t g_sub_chassis;
-extern Subscriber_t g_sub_monitor;
 PubSubStatus_t Topics_Init(void);
+PubSubStatus_t Topics_PublishMotionCmd(const MotionCmd_t *cmd,
+                                       TickType_t lock_wait, PubSubResult_t *res);
+PubSubStatus_t Topics_ReceiveMotionCmd(MotionCmd_t *out_cmd, TickType_t wait);
 
 /* app/topics/topics.c */
-Topic_t g_topic_chassis;
-
-Subscriber_t g_sub_chassis;
-Subscriber_t g_sub_monitor;
-static uint8_t s_chassis_buf[sizeof(ChassisCmd_t)];
-static uint8_t s_monitor_buf[8U * sizeof(ChassisCmd_t)];
+static Topic_t      g_topic_motion_cmd;
+static Subscriber_t g_sub_motion_cmd;
+static uint8_t      s_motion_cmd_buf[sizeof(MotionCmd_t)];
 
 PubSubStatus_t Topics_Init(void)
 {
     PubSubStatus_t ret;
 
-    ret = PubSub_TopicInit(&g_topic_chassis, sizeof(ChassisCmd_t));
+    ret = PubSub_TopicInit(&g_topic_motion_cmd, sizeof(MotionCmd_t));
     if (ret != PUBSUB_OK)
     {
         return ret;
     }
 
-    ret = PubSub_Subscribe(&g_topic_chassis, &g_sub_chassis,
-                           1U, PUBSUB_LATEST,
-                           s_chassis_buf, sizeof(s_chassis_buf));
-    if (ret != PUBSUB_OK)
-    {
-        return ret;
-    }
-
-    return PubSub_Subscribe(&g_topic_chassis, &g_sub_monitor,
-                            8U, PUBSUB_FIFO,
-                            s_monitor_buf, sizeof(s_monitor_buf));
+    return PubSub_Subscribe(&g_topic_motion_cmd, &g_sub_motion_cmd,
+                            1U, PUBSUB_LATEST,
+                            s_motion_cmd_buf, sizeof(s_motion_cmd_buf));
 }
 ```
 
-示意发布与接收：
+发布与接收通过本模块导出的函数完成，调用方不接触 Topic / Subscriber 指针：
 
 ```c
 PubSubResult_t res;
-PubSubStatus_t ret = PubSub_Publish(
-    &g_topic_chassis, &cmd, portMAX_DELAY, &res);
+PubSubStatus_t ret = Topics_PublishMotionCmd(
+    &cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), &res);
 
 if (ret != PUBSUB_OK)
 {
     /* 应用层记录或处理投递失败，PubSub 不决定业务恢复策略。 */
 }
 
-if (PubSub_Receive(&g_sub_chassis, &rx_cmd, 0U) == PUBSUB_OK)
+if (Topics_ReceiveMotionCmd(&rx_cmd, 0U) == PUBSUB_OK)
 {
     Chassis_ProcessCommand(&rx_cmd);
 }
 ```
 
-原 `app_control` 的控制源仲裁已删除。2026-12-24 起 APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（g_topic_motion_cmd，LATEST）的唯一生产者，`control_task` 是唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者。`command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。`Chassis_Feedback_t` 不走 PubSub，而是由 `control_task` 用双缓冲快照发布，`command_task` 调 `ChassisFeedback_GetLatest()` 读取。
+原 `app_control` 的控制源仲裁已删除。2026-12-24 起 APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（LATEST）的唯一生产者，`control_task` 是唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者；两者分别通过 `Topics_PublishMotionCmd()` / `Topics_ReceiveMotionCmd()` 访问命令 Topic，Topic / Subscriber 对象本身是 `topics.c` 的内部 `static`。`command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。`Chassis_Feedback_t` 不走 PubSub，而是由 `control_task` 用双缓冲快照发布，`command_task` 调 `ChassisFeedback_GetLatest()` 读取。
 
 ## 10. 初始化顺序
 

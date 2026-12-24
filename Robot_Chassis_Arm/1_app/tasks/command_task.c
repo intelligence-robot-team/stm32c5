@@ -8,7 +8,7 @@
  *     本任务从 ulTaskNotifyTake() 立即醒来，并用 while(RemoteCmdSource_Pop()) 取完消息；
  *   - 只有 DTO.seq 变化才刷新心跳；超过 APP_COMMAND_HEARTBEAT_TIMEOUT_MS 没变化就
  *     发布一条 MotionCmd_t(STOP)（只发布这一条，不再直接发底盘命令）；
- *   - 每条新消息都转换成统一的 MotionCmd_t 并发布到 g_topic_motion_cmd：
+ *   - 每条新消息都转换成统一的 MotionCmd_t 并通过 Topics_PublishMotionCmd() 发布：
  *       mode 0 / 非法 → MOTION_CMD_STOP
  *       mode 1/2/3   → 对应运动闭环模式
  *       mode 4       → MOTION_CMD_BODY_VELOCITY（车体系速度直通）
@@ -17,7 +17,7 @@
  *   - 每个 APP_TELEMETRY_PERIOD_MS 读一次 ChassisFeedback_GetLatest() 并调
  *     RemoteFeedback_Send()；实际组帧/发送由通讯层实现。
  *
- * 线程关系：command_task 是 g_topic_motion_cmd 的唯一生产者、遥测快照的唯一消费者；
+ * 线程关系：command_task 是统一控制命令 Topic 的唯一生产者、遥测快照的唯一消费者；
  * control_task 是唯一消费者和唯一电机输出者。
  ******************************************************************************
  */
@@ -61,8 +61,7 @@ typedef struct
 
 static void command_publish_motion(const MotionCmd_t *cmd)
 {
-    (void)PubSub_Publish(&g_topic_motion_cmd, cmd,
-                         pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), NULL);
+    (void)Topics_PublishMotionCmd(cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), NULL);
 }
 
 /* 比较两条上位机指令的语义内容；seq 是心跳计数，不参与比较。 */
