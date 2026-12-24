@@ -87,7 +87,7 @@ static error_code_t x_request_position(Motor *motor)
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
     CanFrame frame;
 
-    /* 只发送 0x36 查询，不等待应答；应答进接收缓存，由 Motor_ReadPosition 解析。 */
+    /* 只发送 0x36 查询，不等待应答；应答进接收缓存，由 Motor_ReadEncoderPosition 解析。 */
     frame.id       = (uint32_t)self->base.node_id << 8; /* 包序号固定 0 */
     frame.extended = 1U;
     frame.len      = 2U;

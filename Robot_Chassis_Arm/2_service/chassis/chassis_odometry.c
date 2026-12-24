@@ -127,7 +127,7 @@ error_code_t ChassisOdometry_UpdateReadings(void)
      *    并读 IMU 三轴角度 */
     for (i = 0U; i < MECANUM_WHEEL_NUM; i++)
     {
-        err = Motor_ReadDelta(s_odom.motors[i], &motor_delta_rev[i]);
+        err = Motor_ReadEncoderDelta(s_odom.motors[i], &motor_delta_rev[i]);
         if ((err != ERR_NONE) && (first_err == ERR_NONE))
         {
             first_err = err;
@@ -210,14 +210,6 @@ error_code_t ChassisOdometry_RequestNext(void)
         }
     }
     return first_err;
-}
-
-error_code_t ChassisOdometry_Update(void)
-{
-    error_code_t read_err = ChassisOdometry_UpdateReadings();
-    error_code_t req_err  = ChassisOdometry_RequestNext();
-
-    return (read_err != ERR_NONE) ? read_err : req_err;
 }
 
 error_code_t ChassisOdometry_GetPose(MecanumPose_t *pose)

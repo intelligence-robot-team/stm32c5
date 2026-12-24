@@ -52,7 +52,7 @@ error_code_t Motor_RequestPosition(Motor *self)
     return self->ops->RequestPosition(self);
 }
 
-error_code_t Motor_ReadPosition(Motor *self, float *position_rev)
+error_code_t Motor_ReadEncoderPosition(Motor *self, float *position_rev)
 {
     if ((self == NULL) || (position_rev == NULL))
     {
@@ -67,7 +67,7 @@ error_code_t Motor_ReadPosition(Motor *self, float *position_rev)
     return self->ops->ReadPosition(self, position_rev);
 }
 
-error_code_t Motor_ReadDelta(Motor *self, float *delta_rev)
+error_code_t Motor_ReadEncoderDelta(Motor *self, float *delta_rev)
 {
     if ((self == NULL) || (delta_rev == NULL))
     {
