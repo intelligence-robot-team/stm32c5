@@ -13,8 +13,7 @@ set(USER_SOURCES
     ${USER_ROOT}/1_app/messages/chassis_feedback.c
     ${USER_ROOT}/1_app/messages/remote_cmd.c
     ${USER_ROOT}/1_app/topics/topics.c
-    ${USER_ROOT}/1_app/tasks/chassis_task.c
-    ${USER_ROOT}/1_app/tasks/motion_control_task.c
+    ${USER_ROOT}/1_app/tasks/control_task.c
     ${USER_ROOT}/1_app/tasks/command_task.c
     # service
     ${USER_ROOT}/2_service/motion/motion.c

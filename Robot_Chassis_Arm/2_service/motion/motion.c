@@ -439,7 +439,7 @@ error_code_t Motion_SetWorldVelocity(const MecanumVelocity_t *world_velocity)
     return ERR_NONE;
 }
 
-void Motion_Stop(void)
+void Motion_Reset(void)
 {
     s_motion.mode = MOTION_MODE_IDLE;
     if (s_motion.initialized)
@@ -448,6 +448,14 @@ void Motion_Stop(void)
         Pid_Reset(&s_motion.pid_y);
         Pid_Reset(&s_motion.pid_yaw);
         memset(&s_motion.traj, 0, sizeof(s_motion.traj));
+    }
+}
+
+void Motion_Stop(void)
+{
+    Motion_Reset();
+    if (s_motion.initialized)
+    {
         (void)motion_send(0.0f, 0.0f, 0.0f);
     }
 }
@@ -455,6 +463,11 @@ void Motion_Stop(void)
 bool Motion_IsDone(void)
 {
     return s_motion.mode == MOTION_MODE_IDLE;
+}
+
+MotionMode_t Motion_GetMode(void)
+{
+    return s_motion.mode;
 }
 
 static void motion_output_set(MecanumVelocity_t *out, float vx_body, float vy_body, float wz_rad_s)

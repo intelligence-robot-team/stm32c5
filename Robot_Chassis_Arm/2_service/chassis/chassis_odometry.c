@@ -106,11 +106,11 @@ error_code_t ChassisOdometry_SetWorldPose(const MecanumPose_t *pose)
     s_odom.pose.x_mm       = pose->x_mm;
     s_odom.pose.y_mm       = pose->y_mm;
     s_odom.pose.yaw_deg    = Math_WrapDeg180(pose->yaw_deg);
-    s_odom.need_baseline   = true; /* 下一次成功 Update 重新对齐 IMU 航向与位置基线 */
+    s_odom.need_baseline   = true; /* 下一次成功 UpdateReadings 重新对齐 IMU 航向与位置基线 */
     return ERR_NONE;
 }
 
-error_code_t ChassisOdometry_Update(void)
+error_code_t ChassisOdometry_UpdateReadings(void)
 {
     error_code_t first_err = ERR_NONE;
     error_code_t err;
@@ -142,22 +142,12 @@ error_code_t ChassisOdometry_Update(void)
         }
     }
 
-    /* 2. 无论本轮读取是否成功，都发起下一周期位置查询（异步不等待） */
-    for (i = 0U; i < MECANUM_WHEEL_NUM; i++)
-    {
-        err = Motor_RequestPosition(s_odom.motors[i]);
-        if ((err != ERR_NONE) && (first_err == ERR_NONE))
-        {
-            first_err = err;
-        }
-    }
-
     if (first_err != ERR_NONE)
     {
         return first_err;
     }
 
-    /* 3. 首次成功（Init 或 SetWorldPose 之后）：对齐世界航向与 IMU 航向偏移，
+    /* 2. 首次成功（Init 或 SetWorldPose 之后）：对齐世界航向与 IMU 航向偏移，
      *    本周期电机增量被消费但不计入位姿（作为新起点） */
     if (s_odom.need_baseline)
     {
@@ -167,12 +157,12 @@ error_code_t ChassisOdometry_Update(void)
         return ERR_NONE;
     }
 
-    /* 4. 当前世界系航向取 IMU z 轴；用一周期内的最短角差求中点航向 */
+    /* 3. 当前世界系航向取 IMU z 轴；用一周期内的最短角差求中点航向 */
     float world_yaw_deg = Math_WrapDeg180(imu_angle.z_deg + s_odom.yaw_offset_deg);
     float dyaw_deg      = Math_WrapDeg180(world_yaw_deg - s_odom.pose.yaw_deg);
     float yaw_mid_rad   = (s_odom.pose.yaw_deg + 0.5f * dyaw_deg) * CHASSIS_DEG2RAD;
 
-    /* 5. 电机增量 rev → 各轮位移增量 mm（乘方向符号）→ 车体系位移增量 dvx/dvy */
+    /* 4. 电机增量 rev → 各轮位移增量 mm（乘方向符号）→ 车体系位移增量 dvx/dvy */
     float mm_per_rev = CHASSIS_PI * s_geometry.wheel_diameter_mm;
     float wheel_delta_mm[MECANUM_WHEEL_NUM];
     MecanumVelocity_t body_delta; /* 这里复用同一线性映射，vx/vy 字段是位移 mm，wz 不用 */
@@ -188,7 +178,7 @@ error_code_t ChassisOdometry_Update(void)
         return err;
     }
 
-    /* 6. 把车体系位移按中点航向旋转到世界系，并更新世界系航向为 IMU 当前航向 */
+    /* 5. 把车体系位移按中点航向旋转到世界系，并更新世界系航向为 IMU 当前航向 */
     {
         float c = cosf(yaw_mid_rad);
         float s = sinf(yaw_mid_rad);
@@ -198,6 +188,36 @@ error_code_t ChassisOdometry_Update(void)
         s_odom.pose.yaw_deg = world_yaw_deg;
     }
     return ERR_NONE;
+}
+
+error_code_t ChassisOdometry_RequestNext(void)
+{
+    error_code_t first_err = ERR_NONE;
+    error_code_t err;
+    uint8_t      i;
+
+    if (!s_odom.initialized)
+    {
+        return ERR_STATE;
+    }
+
+    for (i = 0U; i < MECANUM_WHEEL_NUM; i++)
+    {
+        err = Motor_RequestPosition(s_odom.motors[i]);
+        if ((err != ERR_NONE) && (first_err == ERR_NONE))
+        {
+            first_err = err;
+        }
+    }
+    return first_err;
+}
+
+error_code_t ChassisOdometry_Update(void)
+{
+    error_code_t read_err = ChassisOdometry_UpdateReadings();
+    error_code_t req_err  = ChassisOdometry_RequestNext();
+
+    return (read_err != ERR_NONE) ? read_err : req_err;
 }
 
 error_code_t ChassisOdometry_GetPose(MecanumPose_t *pose)

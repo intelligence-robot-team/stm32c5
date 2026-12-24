@@ -18,6 +18,7 @@
 
 #include <stdbool.h>
 #include <stdint.h>
+#include "chassis_feedback.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -46,6 +47,10 @@ typedef struct
  * 该接口由环形缓冲区实现方提供；remote_cmd.c 中的弱符号空实现仅用于当前可编译、
  * 未接入时保持安全停机，接入后同名强符号会覆盖它。 */
 bool RemoteCmdSource_Pop(RemoteCmdDto_t *out_cmd);
+
+/* 向上位机回传当前控制/里程计快照。
+ * 该接口由通讯层实现；remote_cmd.c 中的弱符号空实现供尚未接入时编译链接。 */
+void RemoteFeedback_Send(const Chassis_Feedback_t *feedback);
 
 /* 逻辑字段缩放（建议载荷） */
 #define REMOTE_YAW_DEG_PER_LSB  0.1f   /* mode 1/2 的 C：0.1°/LSB */

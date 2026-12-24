@@ -25,10 +25,12 @@
 │   ├── topics.c
 │   └── topics.h
 ├── messages/
-│   └── chassis_cmd.h
+│   ├── motion_cmd.h
+│   ├── chassis_feedback.h
+│   └── remote_cmd.h
 └── tasks/
-    ├── chassis_task.c/.h
-    └── motion_control_task.c/.h
+    ├── control_task.c/.h
+    └── command_task.c/.h
 ```
 
 依赖方向为 `1_app → 5_common/general/pubsub → FreeRTOS`。`pubsub` 只 include C 标准库/FreeRTOS 与自身头文件，不 include `1_app`、`2_service`、`3_device`、`4_bsp` 或具体消息头文件（符合 common 的“不依赖上层用户文件”判定）。
@@ -267,7 +269,7 @@ if (PubSub_Receive(&g_sub_chassis, &rx_cmd, 0U) == PUBSUB_OK)
 }
 ```
 
-原 `app_control` 的控制源仲裁已删除，现在采用单写者：`chassis_task` 是唯一电机命令执行者，`command_task` 与 `motion_control_task` 发布 `ChassisCmd_t`（`command_task` 另发布 `MotionCmd_t`）。2026-12-22 恢复的 `command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取遥控 DTO；它负责遥控 mode 1~3 与 mode 4 之间的路径切换，导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。
+原 `app_control` 的控制源仲裁已删除。2026-12-24 起 APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（g_topic_motion_cmd，LATEST）的唯一生产者，`control_task` 是唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者。`command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。`Chassis_Feedback_t` 不走 PubSub，而是由 `control_task` 用双缓冲快照发布，`command_task` 调 `ChassisFeedback_GetLatest()` 读取。
 
 ## 10. 初始化顺序
 

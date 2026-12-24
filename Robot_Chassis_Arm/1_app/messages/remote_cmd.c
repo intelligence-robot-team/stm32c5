@@ -18,3 +18,11 @@ bool RemoteCmdSource_Pop(RemoteCmdDto_t *out_cmd)
     (void)out_cmd;
     return false;
 }
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((weak))
+#endif
+void RemoteFeedback_Send(const Chassis_Feedback_t *feedback)
+{
+    (void)feedback;
+}
