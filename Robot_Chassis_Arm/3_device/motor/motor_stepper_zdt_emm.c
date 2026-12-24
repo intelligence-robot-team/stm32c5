@@ -11,7 +11,6 @@
  */
 
 #include "motor_stepper_zdt_emm.h"
-#include "motor_stepper_zdt_internal.h"
 #include <math.h>
 
 #define ZDT_EMM_FUNC_SPEED         0xF6U
@@ -23,6 +22,39 @@
 #define ZDT_EMM_RAW_MAX_1RPM       3000L  /* S_Vel_IS=Disable：raw = RPM */
 #define ZDT_EMM_RAW_MAX_0P1RPM     30000L /* S_Vel_IS=Enable：raw = 0.1 RPM */
 #define ZDT_EMM_COUNTS_PER_REV     65536.0f
+
+/* 解析出新的 0x36 位置计数后更新连续位置/增量（仅本叶子内部使用）。
+ * raw_code 为驱动器位置计数的 32 位补码编码（正=幅值，负=0-mag）。 */
+static bool emm_update_position_code(Motor *self, uint32_t raw_code)
+{
+    if (self == NULL)
+    {
+        return false;
+    }
+
+    if (!self->have_raw)
+    {
+        /* 首次有效帧：以驱动器当前计数建立连续累计基线，本帧增量为 0 */
+        self->total_counts   = (int64_t)(int32_t)raw_code;
+        self->last_raw_code  = raw_code;
+        self->have_raw       = true;
+        self->delta_rev      = 0.0f;
+    }
+    else
+    {
+        /* 无符号模 2^32 差值：跨零、驱动器计数回绕自动吸收；
+         * 只要单次真实增量绝对值 < 2^31 count，结果就是正确增量。 */
+        int32_t delta_counts = (int32_t)(uint32_t)(raw_code - self->last_raw_code);
+
+        self->total_counts  += (int64_t)delta_counts;
+        self->last_raw_code  = raw_code;
+        self->delta_rev      = (float)delta_counts / ZDT_EMM_COUNTS_PER_REV;
+    }
+
+    self->position_rev   = (float)self->total_counts / ZDT_EMM_COUNTS_PER_REV;
+    self->position_valid = true;
+    return true;
+}
 
 static error_code_t emm_set_speed(Motor *motor, float speed_rpm)
 {
@@ -147,7 +179,7 @@ static error_code_t emm_take_position(Motor *motor)
     {
         return ERR_DATA;
     }
-    if (!zdt_update_position_code(motor, raw_code, ZDT_EMM_COUNTS_PER_REV))
+    if (!emm_update_position_code(motor, raw_code))
     {
         return ERR_DATA;
     }
