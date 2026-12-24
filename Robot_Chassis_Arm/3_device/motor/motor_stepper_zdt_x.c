@@ -7,11 +7,12 @@
  * CAN 封装：扩展帧 ID = (Addr << 8) | 包序号，数据域去掉首字节 Addr。
  * 速度帧 9 字节（CAN 数据 8 字节），单位为 0.1 RPM。
  * 发送时叶子直接组 CanFrame 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame，
- * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，并交基类做连续计数与增量。
+ * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，模块内部做连续计数与增量。
  ******************************************************************************
  */
 
 #include "motor_stepper_zdt_x.h"
+#include "motor_stepper_zdt_internal.h"
 #include <math.h>
 
 #define ZDT_X_FUNC_SPEED        0xF6U
@@ -120,7 +121,7 @@ static bool x_decode_raw_code(const CanFrame *frame, uint32_t *raw_code)
     return true;
 }
 
-/* 有新帧时经 Can_Read 取帧并交基类更新连续计数与增量；无新帧时 delta 清 0。 */
+/* 有新帧时经 Can_Read 取帧并在模块内部更新连续计数与增量；无新帧时 delta 清 0。 */
 static error_code_t x_take_position(Motor *motor)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
@@ -143,7 +144,7 @@ static error_code_t x_take_position(Motor *motor)
     {
         return ERR_DATA;
     }
-    if (!Motor_UpdatePositionCode(motor, raw_code, ZDT_X_COUNTS_PER_REV))
+    if (!zdt_update_position_code(motor, raw_code, ZDT_X_COUNTS_PER_REV))
     {
         return ERR_DATA;
     }

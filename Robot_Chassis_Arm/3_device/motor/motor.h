@@ -54,13 +54,6 @@ error_code_t Motor_RequestPosition(Motor *self);
 error_code_t Motor_ReadEncoderPosition(Motor *self, float *position_rev);
 error_code_t Motor_ReadEncoderDelta(Motor *self, float *delta_rev);
 
-/* 供子类在解析出新的 0x36 应答后调用（不进入 Ops）：
- * raw_code 为驱动器位置计数的 32 位补码编码（正=幅值，负=0-mag），
- * counts_per_rev 为该固件每圈计数（Emm 65536，X 3600）。
- * 首次调用建立基线；之后用无符号模 2^32 差值累加到 total_counts，
- * 并更新 position_rev / delta_rev / position_valid。 */
-bool Motor_UpdatePositionCode(Motor *self, uint32_t raw_code, float counts_per_rev);
-
 #ifdef __cplusplus
 }
 #endif
