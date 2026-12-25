@@ -7,7 +7,7 @@
  * CAN 封装：扩展帧 ID = (Addr << 8) | 包序号，数据域去掉首字节 Addr。
  * 速度帧 9 字节（CAN 数据 8 字节），单位为 0.1 RPM。
  * 发送时叶子直接组 CanFrame 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame，
- * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，并交基类做连续计数与增量。
+ * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，模块内部做连续计数与增量。
  ******************************************************************************
  */
 
@@ -21,6 +21,39 @@
 #define ZDT_X_MAX_RPM           3000.0f
 #define ZDT_X_RAW_MAX           30000L   /* 0.1 RPM/count */
 #define ZDT_X_COUNTS_PER_REV    3600.0f  /* 0.1° / count */
+
+/* 解析出新的 0x36 位置计数后更新连续位置/增量（仅本叶子内部使用）。
+ * raw_code 为驱动器位置计数的 32 位补码编码（正=幅值，负=0-mag）。 */
+static bool x_update_position_code(Motor *self, uint32_t raw_code)
+{
+    if (self == NULL)
+    {
+        return false;
+    }
+
+    if (!self->have_raw)
+    {
+        /* 首次有效帧：以驱动器当前计数建立连续累计基线，本帧增量为 0 */
+        self->total_counts   = (int64_t)(int32_t)raw_code;
+        self->last_raw_code  = raw_code;
+        self->have_raw       = true;
+        self->delta_rev      = 0.0f;
+    }
+    else
+    {
+        /* 无符号模 2^32 差值：跨零、驱动器计数回绕自动吸收；
+         * 只要单次真实增量绝对值 < 2^31 count，结果就是正确增量。 */
+        int32_t delta_counts = (int32_t)(uint32_t)(raw_code - self->last_raw_code);
+
+        self->total_counts  += (int64_t)delta_counts;
+        self->last_raw_code  = raw_code;
+        self->delta_rev      = (float)delta_counts / ZDT_X_COUNTS_PER_REV;
+    }
+
+    self->position_rev   = (float)self->total_counts / ZDT_X_COUNTS_PER_REV;
+    self->position_valid = true;
+    return true;
+}
 
 static error_code_t x_set_speed(Motor *motor, float speed_rpm)
 {
@@ -87,7 +120,7 @@ static error_code_t x_request_position(Motor *motor)
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
     CanFrame frame;
 
-    /* 只发送 0x36 查询，不等待应答；应答进接收缓存，由 Motor_ReadPosition 解析。 */
+    /* 只发送 0x36 查询，不等待应答；应答进接收缓存，由 Motor_ReadEncoderPosition 解析。 */
     frame.id       = (uint32_t)self->base.node_id << 8; /* 包序号固定 0 */
     frame.extended = 1U;
     frame.len      = 2U;
@@ -120,7 +153,7 @@ static bool x_decode_raw_code(const CanFrame *frame, uint32_t *raw_code)
     return true;
 }
 
-/* 有新帧时经 Can_Read 取帧并交基类更新连续计数与增量；无新帧时 delta 清 0。 */
+/* 有新帧时经 Can_Read 取帧并在模块内部更新连续计数与增量；无新帧时 delta 清 0。 */
 static error_code_t x_take_position(Motor *motor)
 {
     Motor_StepperZDT_X *self = container_of(motor, Motor_StepperZDT_X, base.base);
@@ -143,7 +176,7 @@ static error_code_t x_take_position(Motor *motor)
     {
         return ERR_DATA;
     }
-    if (!Motor_UpdatePositionCode(motor, raw_code, ZDT_X_COUNTS_PER_REV))
+    if (!x_update_position_code(motor, raw_code))
     {
         return ERR_DATA;
     }

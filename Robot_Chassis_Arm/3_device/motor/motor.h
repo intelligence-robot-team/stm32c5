@@ -20,8 +20,8 @@ extern "C" {
 /*
  * 设备层单位约定（所有子类对外一致）：
  *   速度  Motor_SetSpeed / speed_rpm ：RPM（电机轴转/分）
- *   位置  Motor_ReadPosition / position_rev ：圈（rev，电机轴连续累计转数，带符号）
- *   增量  Motor_ReadDelta / delta_rev ：圈（rev，本次新帧相对上次新帧的增量）
+ *   位置  Motor_ReadEncoderPosition / position_rev ：圈（rev，电机轴连续累计转数，带符号）
+ *   增量  Motor_ReadEncoderDelta / delta_rev ：圈（rev，本次新帧相对上次新帧的增量）
  * 协议内部的 0.1 RPM、65536 count/rev、3600 count/rev 等换算全部封装在子类内部。
  */
 typedef struct Motor Motor;
@@ -51,15 +51,8 @@ error_code_t Motor_Init(Motor *self);
 /* 对外统一接口：判空并转发到基类 Ops 表。 */
 error_code_t Motor_SetSpeed(Motor *self, float speed_rpm);
 error_code_t Motor_RequestPosition(Motor *self);
-error_code_t Motor_ReadPosition(Motor *self, float *position_rev);
-error_code_t Motor_ReadDelta(Motor *self, float *delta_rev);
-
-/* 供子类在解析出新的 0x36 应答后调用（不进入 Ops）：
- * raw_code 为驱动器位置计数的 32 位补码编码（正=幅值，负=0-mag），
- * counts_per_rev 为该固件每圈计数（Emm 65536，X 3600）。
- * 首次调用建立基线；之后用无符号模 2^32 差值累加到 total_counts，
- * 并更新 position_rev / delta_rev / position_valid。 */
-bool Motor_UpdatePositionCode(Motor *self, uint32_t raw_code, float counts_per_rev);
+error_code_t Motor_ReadEncoderPosition(Motor *self, float *position_rev);
+error_code_t Motor_ReadEncoderDelta(Motor *self, float *delta_rev);
 
 #ifdef __cplusplus
 }

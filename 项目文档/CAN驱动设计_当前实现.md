@@ -65,7 +65,7 @@ HAL RX 中断 → HAL_FDCAN_RxFifo0Callback（BSP，待实现）
 已接入（2026-12-21 接入，2026-12-22 合并 `zdj` 的连续计数/`ReadDelta`）：
 
 1. `Motor_CAN`：不再有 `hal_fdcan_handle_t *bus`、不再直接调 HAL。结构为 `Motor base; Can *can; uint8_t rx_slot; uint8_t node_id;`；`Motor_CAN_Init(self, can, node_id)` 调 `Motor_Init` + `Can_Subscribe(can, node<<8, 0x0000FFFF, 1, 7, CAN_RX_MODE_SINGLE, &rx_slot)`，**不调用 `Can_Init`**。`Motor_CAN_SendFrame` 已删除。
-2. Emm/X 两个子类：`Init(self, Can *can, node_id, config)` 调 `Motor_CAN_Init(&self->base, can, node_id)` 后保存 config、绑定 `self->base.base.ops`；`SetSpeed`/`RequestPosition` 自己组 `CanFrame` 后直接调 `Can_Write(self->base.can, &frame)`；`ReadPosition`/`ReadDelta` 共用 `*_take_position` 调 `Can_Read(self->base.can, self->base.rx_slot, &frame)`，用 `*_decode_raw_code(const CanFrame *)` 校验 `len==7`、`0x36`、符号、`0x6B` 并转成 32 位补码 `raw_code`，交 `Motor_UpdatePositionCode(motor, raw_code, counts_per_rev)` 做模 2^32 差分和 int64 连续累计。`MotorOps` 现为 4 项。原来的 `rx_frame[7]`、`rx_frame_new`、`node_id`、`OnRxFrame` 都已删除。`container_of` 仍是 `base.base`（`Motor` 仍是 `Motor_CAN` 第一个成员）。
+2. Emm/X 两个子类：`Init(self, Can *can, node_id, config)` 调 `Motor_CAN_Init(&self->base, can, node_id)` 后保存 config、绑定 `self->base.base.ops`；`SetSpeed`/`RequestPosition` 自己组 `CanFrame` 后直接调 `Can_Write(self->base.can, &frame)`；`ReadPosition`/`ReadDelta` 共用 `*_take_position` 调 `Can_Read(self->base.can, self->base.rx_slot, &frame)`，用 `*_decode_raw_code(const CanFrame *)` 校验 `len==7`、`0x36`、符号、`0x6B` 并转成 32 位补码 `raw_code`，再由各自叶子里的 `static emm_update_position_code()` / `static x_update_position_code()` 做模 2^32 差分和 int64 连续累计（分别使用 Emm 65536、X 3600 count/rev，不对外暴露）。`MotorOps` 现为 4 项。原来的 `rx_frame[7]`、`rx_frame_new`、`node_id`、`OnRxFrame` 都已删除。`container_of` 仍是 `base.base`（`Motor` 仍是 `Motor_CAN` 第一个成员）。
 
 仍待实现：
 

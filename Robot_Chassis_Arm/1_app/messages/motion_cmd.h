@@ -1,16 +1,16 @@
 /**
  ******************************************************************************
  * @file    motion_cmd.h
- * @brief   运动目标命令消息：motion_control_task 消费（LATEST）。
+ * @brief   统一控制命令消息：command_task 发布，control_task 消费（LATEST）。
  *
- * 原 command_task 已移除，当前没有生产者；命令来源（CLI 通讯层）待接入。
+ * 生产者：command_task（从遥控环形缓冲区读取 RemoteCmdDto_t 后转换）。
+ * 消费者：control_task（唯一负责最终电机速度输出的任务）。
  *
  * 状态型命令只在“新命令”时触发一次 Motion_Set* 调用，不重置轨迹/PID。
- * 命令来源每产生一次新的执行意图（第一次、参数变化、或同一目标再执行一次）就把
- * cmd_id 加一；同一次执行意图的重复下发保持 cmd_id 不变。
- * motion_control_task 把“cmd_id、type、参数都相同”视为同一次执行意图的重复下发。
- * 运动任务不做超时判断：命令不会因未收到后续消息而停止，只有新的运动命令、
- * 显式 STOP 或 MoveToPose 到位才改变执行状态。
+ * command_task 在指令内容变化、STOP 或断连恢复时把 cmd_id 加一；同一指令的
+ * 周期心跳只改变远程 seq，不改变这里保持的 cmd_id。
+ * control_task 把“cmd_id、type、参数都相同”视为同一次执行意图的重复下发。
+ * 运动任务自身不做超时判断；断连时由 command_task 发布 STOP。
  ******************************************************************************
  */
 
@@ -26,10 +26,11 @@ extern "C" {
 
 typedef enum
 {
-    MOTION_CMD_STOP           = 0, /* Motion_Stop() */
+    MOTION_CMD_STOP           = 0, /* control_task 复位运动状态并统一输出零速 */
     MOTION_CMD_MOVE_TO_POSE   = 1, /* 世界系位姿闭环 */
     MOTION_CMD_HEADING_SPEED  = 2, /* 车体平移 + 航向保持 */
-    MOTION_CMD_WORLD_VELOCITY = 3  /* 世界系速度 */
+    MOTION_CMD_WORLD_VELOCITY = 3, /* 世界系速度 */
+    MOTION_CMD_BODY_VELOCITY  = 4  /* 车体系速度直通（不经过运动闭环） */
 } MotionCmdType_t;
 
 typedef struct
@@ -48,6 +49,7 @@ typedef struct
         MecanumPose_t        pose;           /* MOVE_TO_POSE */
         MotionHeadingSpeed_t heading;        /* HEADING_SPEED */
         MecanumVelocity_t    world_velocity; /* WORLD_VELOCITY */
+        MecanumVelocity_t    body_velocity;  /* BODY_VELOCITY */
     } u;
 } MotionCmd_t;
 

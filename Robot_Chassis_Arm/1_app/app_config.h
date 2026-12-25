@@ -1,28 +1,35 @@
 /**
  ******************************************************************************
  * @file    app_config.h
- * @brief   应用层任务参数（周期、优先级、栈）。
+ * @brief   应用层任务参数（周期、优先级、栈）与通信心跳参数。
  *
- * 原 command_task（通讯/控制权仲裁/断链停车）已移除，通讯由队友的 CLI 方案负责。
- * 消费任务持续执行收到的最后一条命令，不做超时判断；显式停止由 STOP 命令触发。
+ * 现在只有两个任务：
+ *   - command_task：事件驱动，收命令、做计数心跳、回传遥测；
+ *   - control_task：5 ms 周期，读里程计、更新控制模式、统一输出速度、请求下一次里程计。
  ******************************************************************************
  */
 
 #ifndef APP_CONFIG_H
 #define APP_CONFIG_H
 
-/* 周期任务参数：chassis / motion = 优先级 6 / 5，栈 384 / 384 words
+/* 任务参数：control / command = 优先级 6 / 4，栈 512 / 512 words
  * （configSTACK_DEPTH_TYPE = size_t，单位为 StackType_t） */
-#define APP_TASK_PERIOD_MS        5U   /* chassis_task / motion_control_task 周期 */
-#define APP_CHASSIS_PRIORITY      6U
-#define APP_MOTION_PRIORITY       5U
-#define APP_CHASSIS_STACK_WORDS   384U
-#define APP_MOTION_STACK_WORDS    384U
+#define APP_CONTROL_PERIOD_MS      5U   /* control_task 固定控制周期 */
+#define APP_CONTROL_PRIORITY       6U
+#define APP_COMMAND_PRIORITY      4U
+#define APP_CONTROL_STACK_WORDS   512U
+#define APP_COMMAND_STACK_WORDS   512U
 
-/* 发布车体速度命令（g_topic_chassis_cmd）时等待 Topic 发布锁的上限（广播本身零等待） */
+/* command_task 内部计时：连续超过该时间未收到 seq 变化的新消息即判定断连。 */
+#define APP_COMMAND_HEARTBEAT_TIMEOUT_MS 300U
+
+/* command_task 向上位机回传遥测快照的周期（仅用于存在有效快照时）。 */
+#define APP_TELEMETRY_PERIOD_MS   20U
+
+/* command_task 发布 MotionCmd_t 时等待 Topic 发布锁的上限（广播本身零等待） */
 #define APP_PUBLISH_LOCK_WAIT_MS  5U
 
-/* 上位机遥控源 FIFO 队列长度（预留；原 command_task 已移除，当前没有消费者） */
+/* 上位机遥控源 FIFO 队列长度（预留；command_task 当前从环形缓冲区读取） */
 #define APP_REMOTE_RX_QUEUE_LEN   8U
 
 #endif /* APP_CONFIG_H */

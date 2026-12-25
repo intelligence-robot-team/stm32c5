@@ -52,7 +52,7 @@ error_code_t Motor_RequestPosition(Motor *self)
     return self->ops->RequestPosition(self);
 }
 
-error_code_t Motor_ReadPosition(Motor *self, float *position_rev)
+error_code_t Motor_ReadEncoderPosition(Motor *self, float *position_rev)
 {
     if ((self == NULL) || (position_rev == NULL))
     {
@@ -67,7 +67,7 @@ error_code_t Motor_ReadPosition(Motor *self, float *position_rev)
     return self->ops->ReadPosition(self, position_rev);
 }
 
-error_code_t Motor_ReadDelta(Motor *self, float *delta_rev)
+error_code_t Motor_ReadEncoderDelta(Motor *self, float *delta_rev)
 {
     if ((self == NULL) || (delta_rev == NULL))
     {
@@ -80,35 +80,4 @@ error_code_t Motor_ReadDelta(Motor *self, float *delta_rev)
 
     /* 转发给子类：有新帧时 delta 为相对上次新帧的增量，无新帧为 0 */
     return self->ops->ReadDelta(self, delta_rev);
-}
-
-bool Motor_UpdatePositionCode(Motor *self, uint32_t raw_code, float counts_per_rev)
-{
-    if ((self == NULL) || !(counts_per_rev > 0.0f))
-    {
-        return false;
-    }
-
-    if (!self->have_raw)
-    {
-        /* 首次有效帧：以驱动器当前计数建立连续累计基线，本帧增量为 0 */
-        self->total_counts   = (int64_t)(int32_t)raw_code;
-        self->last_raw_code  = raw_code;
-        self->have_raw       = true;
-        self->delta_rev      = 0.0f;
-    }
-    else
-    {
-        /* 无符号模 2^32 差值：跨零、驱动器计数回绕自动吸收；
-         * 只要单次真实增量绝对值 < 2^31 count，结果就是正确增量。 */
-        int32_t delta_counts = (int32_t)(uint32_t)(raw_code - self->last_raw_code);
-
-        self->total_counts  += (int64_t)delta_counts;
-        self->last_raw_code  = raw_code;
-        self->delta_rev      = (float)delta_counts / counts_per_rev;
-    }
-
-    self->position_rev   = (float)self->total_counts / counts_per_rev;
-    self->position_valid = true;
-    return true;
 }

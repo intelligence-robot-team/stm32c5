@@ -4,7 +4,7 @@
  * @brief   运动控制服务：调用底盘控制与里程计，提供三种运动模式。
  *
  * 依赖 2_service/chassis 的对外接口：
- *   - ChassisOdometry_GetPose() 取世界系位姿
+ *   - ChassisOdometry_GetPose() 取世界系位姿（RequestNext 后首次调用会读取并积分）
  *   - ChassisControl_SetBodyVelocity() 下发车体速度
  *
  * 模式：
@@ -12,7 +12,9 @@
  *                       叠加“参考位姿 − 里程计位姿”的小增益反馈修正，到位（容差内）自动停；
  *   2. HEADING_SPEED  ：给定目标角度 + 车体前向/左向速度（vx、vy），yaw 闭环保持角度；
  *   3. WORLD_VELOCITY ：给定世界系 vx/vy 与 wz，按当前航向旋转到车体系下发（边走边转）。
- * 周期调用 Motion_Update(dt_s)（例如 5 ms 任务里传 0.005f）。
+ * 控制系统周期调用 Motion_UpdateVelocity(dt_s, &velocity)（例如 5 ms 任务传 0.005f），
+ * 再由调用者通过 ChassisControl_SetBodyVelocity() 统一输出。
+ * Motion_Update() 是旧的直接输出接口，只保留给仿真/独立调用者。
  ******************************************************************************
  */
 
@@ -52,20 +54,29 @@ error_code_t Motion_SetHeadingSpeed(float vx_mm_s, float vy_mm_s, float heading_
  * 每次 Update 按当前世界航向旋转成车体系速度下发，航向变化时自动保持世界系方向。 */
 error_code_t Motion_SetWorldVelocity(const MecanumVelocity_t *world_velocity);
 
-/* 用途：停止运动（切 IDLE 并下发零车体速度），复位 PID 状态。 */
+/* 用途：只复位运动状态（切 IDLE、复位 PID/轨迹），不写电机。
+ * control_task 收到 STOP / 切入直通模式时调用；零速由 control_task 统一输出。 */
+void Motion_Reset(void);
+
+/* 用途：旧直接输出接口：切 IDLE、复位 PID/轨迹，并立即下发零车体速度。
+ * control_task 不使用该接口；保留给仿真/独立调用者。 */
 void Motion_Stop(void);
 
-/* 用途：周期更新。取当前世界系位姿，按当前模式计算并下发车体速度；dt_s 为周期秒数（如 0.005f）。
+/* 用途：旧直接输出接口。取当前世界系位姿，按当前模式计算并直接下发车体速度；
+ * dt_s 为周期秒数（如 0.005f）。APP 控制路径请使用 Motion_UpdateVelocity()。
  * 返回里程计/底盘控制接口的错误码；MOVE_TO_POSE 到位后本次会下发零速度并返回 ERR_NONE。 */
 error_code_t Motion_Update(float dt_s);
 
-/* 用途：与 Motion_Update 相同的模式计算，但只输出本周期车体系速度、不直接写电机。
- * 供 APP 将速度经 ChassisCmd_t 交给 chassis_task 统一下发（单写者）。
+/* 用途：按当前模式计算并只输出本周期车体系速度，不直接写电机。
+ * 供 control_task 通过 ChassisControl_SetBodyVelocity() 统一输出（单写者）。
  * out_velocity 仅在返回 ERR_NONE 时有效；MOVE_TO_POSE 到位时输出零速度且模式回 IDLE。 */
 error_code_t Motion_UpdateVelocity(float dt_s, MecanumVelocity_t *out_velocity);
 
 /* 用途：当前模式是否已结束（IDLE：未启动、已到位或已 Stop）。 */
 bool Motion_IsDone(void);
+
+/* 用途：查询当前运动模式（供应用层遥测/仿真观测；不改变状态）。 */
+MotionMode_t Motion_GetMode(void);
 
 #ifdef __cplusplus
 }

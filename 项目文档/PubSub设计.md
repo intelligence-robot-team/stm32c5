@@ -25,10 +25,12 @@
 │   ├── topics.c
 │   └── topics.h
 ├── messages/
-│   └── chassis_cmd.h
+│   ├── motion_cmd.h
+│   ├── chassis_feedback.h
+│   └── remote_cmd.h
 └── tasks/
-    ├── chassis_task.c/.h
-    └── motion_control_task.c/.h
+    ├── control_task.c/.h
+    └── command_task.c/.h
 ```
 
 依赖方向为 `1_app → 5_common/general/pubsub → FreeRTOS`。`pubsub` 只 include C 标准库/FreeRTOS 与自身头文件，不 include `1_app`、`2_service`、`3_device`、`4_bsp` 或具体消息头文件（符合 common 的“不依赖上层用户文件”判定）。
@@ -51,8 +53,8 @@ typedef enum
     PUBSUB_LATEST
 } PubSubPolicy_t;
 
-typedef struct PubSubTopic PubSubTopic_t;
-typedef struct PubSubSubscriber PubSubSubscriber_t;
+typedef struct PubSubTopic Topic_t;
+typedef struct PubSubSubscriber Subscriber_t;
 
 struct PubSubSubscriber
 {
@@ -64,16 +66,16 @@ struct PubSubSubscriber
 struct PubSubTopic
 {
     size_t msg_size;
-    PubSubSubscriber_t *subs[PUBSUB_MAX_SUBSCRIBERS];
+    Subscriber_t *subs[PUBSUB_MAX_SUBSCRIBERS];
     UBaseType_t sub_count;
     SemaphoreHandle_t lock;    /* 发布锁，NULL 表示未初始化 */
     StaticSemaphore_t lock_ctrl;
 };
 ```
 
-`PubSubTopic_t` 保存消息大小、订阅表、发布锁及静态控制块，不缓存业务消息。`PubSubSubscriber_t` 只保留订阅后仍需要的内容：队列句柄、静态控制块和投递策略。队列长度、消息大小和存储区只在 `PubSub_Subscribe()` 中用于校验和创建，创建成功后由 FreeRTOS 保存，不再重复存放。
+`Topic_t` 保存消息大小、订阅表、发布锁及静态控制块，不缓存业务消息。`Subscriber_t` 只保留订阅后仍需要的内容：队列句柄、静态控制块和投递策略。队列长度、消息大小和存储区只在 `PubSub_Subscribe()` 中用于校验和创建，创建成功后由 FreeRTOS 保存，不再重复存放。
 
-类型名统一带 `PubSub` 前缀（`PubSubTopic_t` / `PubSubSubscriber_t`），与项目业务层 `topics` 中的 Topic 概念区分，避免在全局 C 命名空间产生歧义。
+类型名沿用 `Topic_t` / `Subscriber_t`，函数名使用 `PubSub_` 前缀以标明所属模块；项目业务层的实例名使用 `g_topic_*` / `g_sub_*`。
 
 调用方提供 Queue 的数据存储区。其容量至少为 `queue_len × topic->msg_size` 字节，且生命周期必须覆盖 Subscriber 的整个使用期。静态 Queue 创建需要控制块和消息数据区两部分内存。
 
@@ -103,24 +105,24 @@ typedef struct
     UBaseType_t fail;    /* 投递失败数 */
 } PubSubResult_t;
 
-PubSubStatus_t PubSub_TopicInit(PubSubTopic_t *topic, size_t msg_size);
+PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size);
 
 PubSubStatus_t PubSub_Subscribe(
-    PubSubTopic_t *topic,
-    PubSubSubscriber_t *sub,
+    Topic_t *topic,
+    Subscriber_t *sub,
     UBaseType_t queue_len,
     PubSubPolicy_t policy,
     uint8_t *buf,
     size_t buf_size);
 
 PubSubStatus_t PubSub_Publish(
-    PubSubTopic_t *topic,
+    Topic_t *topic,
     const void *msg,
     TickType_t lock_wait,
     PubSubResult_t *res);
 
 PubSubStatus_t PubSub_Receive(
-    PubSubSubscriber_t *sub,
+    Subscriber_t *sub,
     void *out_msg,
     TickType_t wait);
 ```
@@ -202,72 +204,61 @@ Queue 消息数据区精确计算为：
 Σ(每个订阅者创建时的 queue_len × Topic.msg_size)
 ```
 
-总 RAM 还需加上每个 Subscriber 的 `StaticQueue_t`、每个 Topic 的 `StaticSemaphore_t`、Topic 元数据及 `PUBSUB_MAX_SUBSCRIBERS` 个指针。控制块大小由当前 FreeRTOS 配置决定，使用目标编译器测量 `sizeof(StaticQueue_t)`、`sizeof(StaticSemaphore_t)` 和 `sizeof(PubSubTopic_t)`。
+总 RAM 还需加上每个 Subscriber 的 `StaticQueue_t`、每个 Topic 的 `StaticSemaphore_t`、Topic 元数据及 `PUBSUB_MAX_SUBSCRIBERS` 个指针。控制块大小由当前 FreeRTOS 配置决定，使用目标编译器测量 `sizeof(StaticQueue_t)`、`sizeof(StaticSemaphore_t)` 和 `sizeof(Topic_t)`。
 
 例如 `sizeof(ChassisCmd_t)=24` 时，底盘 LATEST 队列长度 1、监控 FIFO 队列长度 8 的消息数据区为 `24 + 8 × 24 = 216` 字节，此外还需两份 Queue 控制块和 Topic 控制块。
 
 ## 9. 项目用法
 
-示意 Topic 声明和订阅初始化：
+项目里的 Topic / Subscriber 对象是 `topics.c` 的私有 `static` 存储，`topics.h` 只声明初始化和收发函数，不暴露全局对象：
 
 ```c
 /* app/topics/topics.h */
-extern PubSubTopic_t g_topic_chassis;
-extern PubSubSubscriber_t g_sub_chassis;
-extern PubSubSubscriber_t g_sub_monitor;
 PubSubStatus_t Topics_Init(void);
+PubSubStatus_t Topics_PublishMotionCmd(const MotionCmd_t *cmd,
+                                       TickType_t lock_wait, PubSubResult_t *res);
+PubSubStatus_t Topics_ReceiveMotionCmd(MotionCmd_t *out_cmd, TickType_t wait);
 
 /* app/topics/topics.c */
-PubSubTopic_t g_topic_chassis;
-
-PubSubSubscriber_t g_sub_chassis;
-PubSubSubscriber_t g_sub_monitor;
-static uint8_t s_chassis_buf[sizeof(ChassisCmd_t)];
-static uint8_t s_monitor_buf[8U * sizeof(ChassisCmd_t)];
+static Topic_t      g_topic_motion_cmd;
+static Subscriber_t g_sub_motion_cmd;
+static uint8_t      s_motion_cmd_buf[sizeof(MotionCmd_t)];
 
 PubSubStatus_t Topics_Init(void)
 {
     PubSubStatus_t ret;
 
-    ret = PubSub_TopicInit(&g_topic_chassis, sizeof(ChassisCmd_t));
+    ret = PubSub_TopicInit(&g_topic_motion_cmd, sizeof(MotionCmd_t));
     if (ret != PUBSUB_OK)
     {
         return ret;
     }
 
-    ret = PubSub_Subscribe(&g_topic_chassis, &g_sub_chassis,
-                           1U, PUBSUB_LATEST,
-                           s_chassis_buf, sizeof(s_chassis_buf));
-    if (ret != PUBSUB_OK)
-    {
-        return ret;
-    }
-
-    return PubSub_Subscribe(&g_topic_chassis, &g_sub_monitor,
-                            8U, PUBSUB_FIFO,
-                            s_monitor_buf, sizeof(s_monitor_buf));
+    return PubSub_Subscribe(&g_topic_motion_cmd, &g_sub_motion_cmd,
+                            1U, PUBSUB_LATEST,
+                            s_motion_cmd_buf, sizeof(s_motion_cmd_buf));
 }
 ```
 
-示意发布与接收：
+发布与接收通过本模块导出的函数完成，调用方不接触 Topic / Subscriber 指针：
 
 ```c
 PubSubResult_t res;
-PubSubStatus_t ret = PubSub_Publish(
-    &g_topic_chassis, &cmd, portMAX_DELAY, &res);
+PubSubStatus_t ret = Topics_PublishMotionCmd(
+    &cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), &res);
 
 if (ret != PUBSUB_OK)
 {
     /* 应用层记录或处理投递失败，PubSub 不决定业务恢复策略。 */
 }
 
-if (PubSub_Receive(&g_sub_chassis, &rx_cmd, 0U) == PUBSUB_OK)
+if (Topics_ReceiveMotionCmd(&rx_cmd, 0U) == PUBSUB_OK)
 {
     Chassis_ProcessCommand(&rx_cmd);
 }
 ```
 
-原 APP 层的控制源仲裁（`command_task`、`app_control`）已删除，现在采用单写者：`chassis_task` 是唯一电机命令执行者，`motion_control_task` 与 CLI 通讯层只发布 `ChassisCmd_t`；控制源与模式的互斥由 CLI 通讯层/上层负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。
+原 `app_control` 的控制源仲裁已删除。2026-12-24 起 APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（LATEST）的唯一生产者，`control_task` 是唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者；两者分别通过 `Topics_PublishMotionCmd()` / `Topics_ReceiveMotionCmd()` 访问命令 Topic，Topic / Subscriber 对象本身是 `topics.c` 的内部 `static`。`command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。`Chassis_Feedback_t` 不走 PubSub，而是由 `control_task` 用双缓冲快照发布，`command_task` 调 `ChassisFeedback_GetLatest()` 读取。
 
 ## 10. 初始化顺序
 
