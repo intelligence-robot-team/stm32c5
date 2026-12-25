@@ -31,6 +31,41 @@ PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size)
     return PUBSUB_OK;
 }
 
+PubSubStatus_t PubSub_TopicDeinit(Topic_t *topic)
+{
+    UBaseType_t i;
+
+    if (topic == NULL)
+    {
+        return PUBSUB_ERR_ARG;
+    }
+
+    for (i = 0U; i < topic->sub_count; i++)
+    {
+        Subscriber_t *sub = topic->subs[i];
+
+        if (sub != NULL)
+        {
+            if (sub->queue != NULL)
+            {
+                vQueueDelete(sub->queue);
+                sub->queue = NULL;
+            }
+            sub->policy = PUBSUB_FIFO;
+        }
+        topic->subs[i] = NULL;
+    }
+
+    if (topic->lock != NULL)
+    {
+        vSemaphoreDelete(topic->lock);
+        topic->lock = NULL;
+    }
+    topic->sub_count = 0U;
+    topic->msg_size = 0U;
+    return PUBSUB_OK;
+}
+
 PubSubStatus_t PubSub_Subscribe(Topic_t *topic, Subscriber_t *sub,
                                 UBaseType_t queue_len, PubSubPolicy_t policy, uint8_t *buf,
                                 size_t buf_size)
@@ -90,40 +125,29 @@ PubSubStatus_t PubSub_Subscribe(Topic_t *topic, Subscriber_t *sub,
     return PUBSUB_OK;
 }
 
-PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_wait,
-                              PubSubResult_t *res)
+PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_wait)
 {
-    PubSubResult_t local = {0U, 0U, 0U};
-    UBaseType_t    i;
+    UBaseType_t i;
+    UBaseType_t total;
+    UBaseType_t ok   = 0U;
+    UBaseType_t fail = 0U;
 
     if ((topic == NULL) || (msg == NULL))
     {
-        if (res != NULL)
-        {
-            *res = local;
-        }
         return PUBSUB_ERR_ARG;
     }
     if (topic->lock == NULL)
     {
-        if (res != NULL)
-        {
-            *res = local;
-        }
         return PUBSUB_ERR_UNINIT;
     }
 
     if (xSemaphoreTake(topic->lock, lock_wait) != pdTRUE)
     {
-        if (res != NULL)
-        {
-            *res = local;
-        }
         return PUBSUB_ERR_LOCK;
     }
 
-    local.total = topic->sub_count;
-    for (i = 0U; i < topic->sub_count; i++)
+    total = topic->sub_count;
+    for (i = 0U; i < total; i++)
     {
         Subscriber_t *sub = topic->subs[i];
         BaseType_t          sent;
@@ -139,29 +163,25 @@ PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_w
 
         if (sent == pdPASS)
         {
-            local.ok++;
+            ok++;
         }
         else
         {
-            local.fail++;
+            fail++;
         }
     }
 
     (void)xSemaphoreGive(topic->lock);
 
-    if (res != NULL)
-    {
-        *res = local;
-    }
-    if (local.total == 0U)
+    if (total == 0U)
     {
         return PUBSUB_NO_SUBS;
     }
-    if (local.fail == 0U)
+    if (fail == 0U)
     {
         return PUBSUB_OK;
     }
-    if (local.ok > 0U)
+    if (ok > 0U)
     {
         return PUBSUB_PARTIAL;
     }

@@ -4,24 +4,14 @@
  * @brief   运动控制服务参数（PID 增益、限幅、到位容差、MoveToPose 参考轨迹）。
  *
  * 单位约定：
- *   X/Y 位置环：输入误差 mm，输出世界系速度 mm/s
- *   角度环    ：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   HEADING_SPEED 角度环：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   MOVE_TO_POSE 参考轨迹：位置 mm、速度 mm/s、加速度 mm/s²；角度 deg、角速度 deg/s
  * TODO: 以下增益与限幅均为初始占位值，需台架整定。
  ******************************************************************************
  */
 
 #ifndef MOTION_CONFIG_H
 #define MOTION_CONFIG_H
-
-/* 世界 X 轴位置环 PID（mm -> mm/s） */
-#define MOTION_PID_X_KP 1.5f
-#define MOTION_PID_X_KI 0.0f
-#define MOTION_PID_X_KD 0.0f
-
-/* 世界 Y 轴位置环 PID（mm -> mm/s） */
-#define MOTION_PID_Y_KP 1.5f
-#define MOTION_PID_Y_KI 0.0f
-#define MOTION_PID_Y_KD 0.0f
 
 /* 角度环 PID（deg -> deg/s） */
 #define MOTION_PID_YAW_KP 2.0f

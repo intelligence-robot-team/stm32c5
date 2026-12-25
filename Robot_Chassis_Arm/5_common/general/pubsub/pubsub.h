@@ -45,13 +45,6 @@ typedef enum
     PUBSUB_ERR_CREATE
 } PubSubStatus_t;
 
-typedef struct
-{
-    UBaseType_t total; /* 订阅者总数 */
-    UBaseType_t ok;    /* 投递成功数 */
-    UBaseType_t fail;  /* 投递失败数 */
-} PubSubResult_t;
-
 typedef struct PubSubTopic Topic_t;
 typedef struct PubSubSubscriber Subscriber_t;
 
@@ -71,8 +64,12 @@ struct PubSubTopic
     StaticSemaphore_t   lock_ctrl;
 };
 
-/* 初始化 Topic：清空订阅表并创建发布锁；须在创建任务前调用，每个 Topic 只初始化一次。 */
+/* 初始化 Topic：清空订阅表并创建发布锁；须在创建任务前调用。 */
 PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size);
+
+/* 注销 Topic：释放发布锁并清空全部订阅关系（Subscription 的 queue 置 NULL）。
+ * 仅用于初始化失败回滚或仿真复位；调用前须确认没有任务正在使用该 Topic。 */
+PubSubStatus_t PubSub_TopicDeinit(Topic_t *topic);
 
 /* 注册 Subscriber：校验参数与存储区容量后用 buf 创建独立静态 Queue，并挂到 Topic。
  * buf 容量至少为 queue_len × msg_size 字节（且满足 FreeRTOS 队列存储区对齐要求），
@@ -82,9 +79,9 @@ PubSubStatus_t PubSub_Subscribe(Topic_t *topic, Subscriber_t *sub,
                                 size_t buf_size);
 
 /* 广播一条消息（按值复制进各 Subscriber 队列，零等待投递）：
- * lock_wait 只限制等待其他 Publisher 的发布锁，不等待慢订阅者腾出队列。 */
-PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_wait,
-                              PubSubResult_t *res);
+ * lock_wait 只限制等待其他 Publisher 的发布锁，不等待慢订阅者腾出队列。
+ * 返回状态已说明结果（OK/PARTIAL/ALL_FAIL/NO_SUBS），不再另出统计结构。 */
+PubSubStatus_t PubSub_Publish(Topic_t *topic, const void *msg, TickType_t lock_wait);
 
 /* 从指定 Subscriber 接收一条消息；wait=0 立即返回，队列为空且等待超时返回 PUBSUB_TIMEOUT。 */
 PubSubStatus_t PubSub_Receive(Subscriber_t *sub, void *out_msg, TickType_t wait);

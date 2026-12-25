@@ -29,8 +29,8 @@
 !/.clangd
 !/Robot_Chassis_Arm.ioc2
 !/项目文档/
-!/方案归档/
-!/面向对象架构skill.md
+
+
 
 # .vscode：只放行团队共享的调试/构建配置
 #   launch.json / tasks.json 里全是 ${workspaceFolder} 相对路径，可以共享

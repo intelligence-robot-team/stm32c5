@@ -8,8 +8,6 @@
 
 #include "motion.h"
 #include "motion_config.h"
-#include "chassis_control.h"
-#include "chassis_odometry.h"
 #include "pid.h"
 #include "math_utils.h"
 #include <math.h>
@@ -41,15 +39,14 @@ typedef struct
 typedef struct
 {
     MotionMode_t      mode;
-    MecanumPose_t     target_pose;  /* MOVE_TO_POSE 目标 */
-    float             target_vx;    /* HEADING_SPEED 车体前向速度 mm/s */
-    float             target_vy;    /* HEADING_SPEED 车体左向速度 mm/s */
-    float             target_yaw;   /* HEADING_SPEED 目标角度 deg */
-    MecanumVelocity_t world_velocity; /* WORLD_VELOCITY 目标 */
-    PidController_t   pid_x;        /* 保留：原世界 X 位置环（MOVE_TO_POSE 现用 traj） */
-    PidController_t   pid_y;        /* 保留：原世界 Y 位置环 */
-    PidController_t   pid_yaw;      /* 角度环（HEADING_SPEED 仍使用） */
-    MotionTraj_t      traj;         /* MOVE_TO_POSE 参考轨迹 */
+    MecanumPose_t     target_pose;     /* MOVE_TO_POSE 目标 */
+    float             target_vx;       /* HEADING_SPEED 车体前向速度 mm/s */
+    float             target_vy;       /* HEADING_SPEED 车体左向速度 mm/s */
+    float             target_yaw;      /* HEADING_SPEED 目标角度 deg */
+    MecanumVelocity_t world_velocity;  /* WORLD_VELOCITY 目标 */
+    PidController_t   pid_yaw;         /* 角度环（HEADING_SPEED 使用） */
+    MotionTraj_t      traj;            /* MOVE_TO_POSE 参考轨迹 */
+    bool              traj_planned;    /* MOVE_TO_POSE 轨迹已按首次 Calc 的位姿规划 */
     bool              initialized;
 } MotionState_t;
 
@@ -77,22 +74,28 @@ static void motion_world_to_body(float vx_world, float vy_world, float yaw_deg,
     *vy_body = vy;
 }
 
-static error_code_t motion_send(float vx_body, float vy_body, float wz_rad_s)
+/* 复位模式、目标、PID 与参考轨迹（不涉及电机）。 */
+static void motion_reset_state(void)
 {
-    MecanumVelocity_t body = {
-        .vx_mm_s  = vx_body,
-        .vy_mm_s  = vy_body,
-        .wz_rad_s = wz_rad_s,
-    };
-
-    return ChassisControl_SetBodyVelocity(&body);
+    s_motion.mode           = MOTION_MODE_IDLE;
+    s_motion.target_pose    = (MecanumPose_t){0.0f, 0.0f, 0.0f};
+    s_motion.target_vx      = 0.0f;
+    s_motion.target_vy      = 0.0f;
+    s_motion.target_yaw     = 0.0f;
+    s_motion.world_velocity = (MecanumVelocity_t){0.0f, 0.0f, 0.0f};
+    memset(&s_motion.traj, 0, sizeof(s_motion.traj));
+    s_motion.traj_planned = false;
+    if (s_motion.initialized)
+    {
+        Pid_Reset(&s_motion.pid_yaw);
+    }
 }
 
 /* ------------------------------------------------------------------------- */
 /* MOVE_TO_POSE 参考轨迹：梯形速度剖面 + 前馈 + 参考跟踪反馈                    */
 /* ------------------------------------------------------------------------- */
 
-/* 清零并初始化参考轨迹：从当前里程计位姿出发，走到 s_motion.target_pose */
+/* 清零并初始化参考轨迹：从首次 Calc 传入的本拍位姿出发，走到 s_motion.target_pose */
 static void motion_traj_plan(const MecanumPose_t *current)
 {
     MotionTraj_t *tr  = &s_motion.traj;
@@ -149,7 +152,7 @@ static void motion_traj_step_translation(MotionTraj_t *tr, float dt_s)
 
     if (tr->trans_done)
     {
-        tr->v_ref_mm_s   = 0.0f;
+        tr->v_ref_mm_s    = 0.0f;
         tr->acc_ref_mm_s2 = 0.0f;
         return;
     }
@@ -157,12 +160,12 @@ static void motion_traj_step_translation(MotionTraj_t *tr, float dt_s)
     rem = tr->line_len_mm - tr->s_mm;
     if (rem <= 0.0f)
     {
-        tr->s_mm         = tr->line_len_mm;
-        tr->v_ref_mm_s   = 0.0f;
+        tr->s_mm          = tr->line_len_mm;
+        tr->v_ref_mm_s    = 0.0f;
         tr->acc_ref_mm_s2 = 0.0f;
-        tr->trans_done   = true;
-        tr->ref_x_mm     = s_motion.target_pose.x_mm;
-        tr->ref_y_mm     = s_motion.target_pose.y_mm;
+        tr->trans_done    = true;
+        tr->ref_x_mm      = s_motion.target_pose.x_mm;
+        tr->ref_y_mm      = s_motion.target_pose.y_mm;
         return;
     }
 
@@ -210,7 +213,7 @@ static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s)
 
     if (tr->yaw_done)
     {
-        tr->wz_ref_deg_s    = 0.0f;
+        tr->wz_ref_deg_s     = 0.0f;
         tr->alpha_ref_deg_s2 = 0.0f;
         return;
     }
@@ -219,10 +222,10 @@ static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s)
     abs_rem = fabsf(rem);
     if (abs_rem <= 1e-3f)
     {
-        tr->yaw_ref_deg     = s_motion.target_pose.yaw_deg;
-        tr->wz_ref_deg_s    = 0.0f;
+        tr->yaw_ref_deg      = s_motion.target_pose.yaw_deg;
+        tr->wz_ref_deg_s     = 0.0f;
         tr->alpha_ref_deg_s2 = 0.0f;
-        tr->yaw_done        = true;
+        tr->yaw_done         = true;
         return;
     }
 
@@ -278,10 +281,10 @@ static error_code_t motion_move_to_pose_step(const MecanumPose_t *pose, float dt
         (fabsf(ey_target) <= MOTION_POS_TOLERANCE_MM) &&
         (fabsf(eyaw_target) <= MOTION_YAW_TOLERANCE_DEG))
     {
-        s_motion.mode     = MOTION_MODE_IDLE;
-        out->vx_mm_s      = 0.0f;
-        out->vy_mm_s      = 0.0f;
-        out->wz_rad_s     = 0.0f;
+        s_motion.mode = MOTION_MODE_IDLE;
+        out->vx_mm_s  = 0.0f;
+        out->vy_mm_s  = 0.0f;
+        out->wz_rad_s = 0.0f;
         return ERR_NONE;
     }
 
@@ -332,71 +335,22 @@ error_code_t Motion_Init(void)
 {
     error_code_t err;
 
-    err = Pid_Init(&s_motion.pid_x, MOTION_PID_X_KP, MOTION_PID_X_KI, MOTION_PID_X_KD,
-                   -MOTION_MAX_LINEAR_MM_S, MOTION_MAX_LINEAR_MM_S);
-    if (err != ERR_NONE)
-    {
-        return err;
-    }
-    err = Pid_Init(&s_motion.pid_y, MOTION_PID_Y_KP, MOTION_PID_Y_KI, MOTION_PID_Y_KD,
-                   -MOTION_MAX_LINEAR_MM_S, MOTION_MAX_LINEAR_MM_S);
-    if (err != ERR_NONE)
-    {
-        return err;
-    }
     err = Pid_Init(&s_motion.pid_yaw, MOTION_PID_YAW_KP, MOTION_PID_YAW_KI, MOTION_PID_YAW_KD,
                    -MOTION_MAX_ANGULAR_DEG_S, MOTION_MAX_ANGULAR_DEG_S);
     if (err != ERR_NONE)
     {
+        s_motion.initialized = false;
         return err;
     }
 
-    s_motion.mode           = MOTION_MODE_IDLE;
-    s_motion.target_pose    = (MecanumPose_t){0.0f, 0.0f, 0.0f};
-    s_motion.target_vx      = 0.0f;
-    s_motion.target_vy      = 0.0f;
-    s_motion.target_yaw     = 0.0f;
-    s_motion.world_velocity = (MecanumVelocity_t){0.0f, 0.0f, 0.0f};
-    memset(&s_motion.traj, 0, sizeof(s_motion.traj));
-    s_motion.initialized    = true;
+    s_motion.initialized = true;
+    motion_reset_state();
     return ERR_NONE;
 }
 
-error_code_t Motion_MoveToPose(const MecanumPose_t *target_pose)
+error_code_t Motion_SetMode(const MotionSetpoint_t *setpoint)
 {
-    error_code_t  err;
-    MecanumPose_t current;
-
-    if (target_pose == NULL)
-    {
-        return ERR_PARAM;
-    }
-    if (!s_motion.initialized)
-    {
-        return ERR_STATE;
-    }
-    err = ChassisOdometry_GetPose(&current);
-    if (err != ERR_NONE)
-    {
-        return err;
-    }
-
-    s_motion.target_pose.x_mm    = target_pose->x_mm;
-    s_motion.target_pose.y_mm    = target_pose->y_mm;
-    s_motion.target_pose.yaw_deg = Math_WrapDeg180(target_pose->yaw_deg);
-    Pid_Reset(&s_motion.pid_x);
-    Pid_Reset(&s_motion.pid_y);
-    Pid_Reset(&s_motion.pid_yaw);
-    motion_traj_plan(&current);
-    s_motion.mode = MOTION_MODE_MOVE_TO_POSE;
-    return ERR_NONE;
-}
-
-error_code_t Motion_SetHeadingSpeed(float vx_mm_s, float vy_mm_s, float heading_deg)
-{
-    float speed;
-
-    if ((vx_mm_s != vx_mm_s) || (vy_mm_s != vy_mm_s) || (heading_deg != heading_deg)) /* NaN */
+    if (setpoint == NULL)
     {
         return ERR_PARAM;
     }
@@ -405,27 +359,65 @@ error_code_t Motion_SetHeadingSpeed(float vx_mm_s, float vy_mm_s, float heading_
         return ERR_STATE;
     }
 
-    /* 车体平移速度矢量按最大模长限幅，方向保持不变（斜向不超速） */
-    speed = sqrtf(vx_mm_s * vx_mm_s + vy_mm_s * vy_mm_s);
-    if (speed > MOTION_MAX_LINEAR_MM_S)
+    switch (setpoint->mode)
     {
-        float scale = MOTION_MAX_LINEAR_MM_S / speed;
+    case MOTION_MODE_IDLE:
+        motion_reset_state();
+        return ERR_NONE;
 
-        vx_mm_s *= scale;
-        vy_mm_s *= scale;
+    case MOTION_MODE_MOVE_TO_POSE:
+        motion_reset_state();
+        s_motion.target_pose.x_mm    = setpoint->u.pose.x_mm;
+        s_motion.target_pose.y_mm    = setpoint->u.pose.y_mm;
+        s_motion.target_pose.yaw_deg = Math_WrapDeg180(setpoint->u.pose.yaw_deg);
+        s_motion.mode                = MOTION_MODE_MOVE_TO_POSE;
+        return ERR_NONE;
+
+    case MOTION_MODE_HEADING_SPEED:
+    {
+        float vx_mm_s     = setpoint->u.heading.vx_mm_s;
+        float vy_mm_s     = setpoint->u.heading.vy_mm_s;
+        float heading_deg = setpoint->u.heading.heading_deg;
+        float speed;
+
+        if ((vx_mm_s != vx_mm_s) || (vy_mm_s != vy_mm_s) || (heading_deg != heading_deg)) /* NaN */
+        {
+            return ERR_PARAM;
+        }
+        /* 车体平移速度矢量按最大模长限幅，方向保持不变（斜向不超速） */
+        speed = sqrtf(vx_mm_s * vx_mm_s + vy_mm_s * vy_mm_s);
+        if (speed > MOTION_MAX_LINEAR_MM_S)
+        {
+            float scale = MOTION_MAX_LINEAR_MM_S / speed;
+
+            vx_mm_s *= scale;
+            vy_mm_s *= scale;
+        }
+        motion_reset_state();
+        s_motion.target_vx  = vx_mm_s;
+        s_motion.target_vy  = vy_mm_s;
+        s_motion.target_yaw = Math_WrapDeg180(heading_deg);
+        s_motion.mode       = MOTION_MODE_HEADING_SPEED;
+        return ERR_NONE;
     }
 
-    s_motion.target_vx  = vx_mm_s;
-    s_motion.target_vy  = vy_mm_s;
-    s_motion.target_yaw = Math_WrapDeg180(heading_deg);
-    Pid_Reset(&s_motion.pid_yaw);
-    s_motion.mode = MOTION_MODE_HEADING_SPEED;
-    return ERR_NONE;
+    case MOTION_MODE_WORLD_VELOCITY:
+        motion_reset_state();
+        s_motion.world_velocity = setpoint->u.world_velocity;
+        s_motion.mode           = MOTION_MODE_WORLD_VELOCITY;
+        return ERR_NONE;
+
+    default:
+        return ERR_PARAM;
+    }
 }
 
-error_code_t Motion_SetWorldVelocity(const MecanumVelocity_t *world_velocity)
+error_code_t Motion_Calc(const MecanumPose_t *pose, float dt_s,
+                         MecanumVelocity_t *velocity, MotionMode_t *mode)
 {
-    if (world_velocity == NULL)
+    error_code_t err = ERR_NONE;
+
+    if ((pose == NULL) || !(dt_s > 0.0f) || (velocity == NULL))
     {
         return ERR_PARAM;
     }
@@ -434,89 +426,35 @@ error_code_t Motion_SetWorldVelocity(const MecanumVelocity_t *world_velocity)
         return ERR_STATE;
     }
 
-    s_motion.world_velocity = *world_velocity;
-    s_motion.mode           = MOTION_MODE_WORLD_VELOCITY;
-    return ERR_NONE;
-}
-
-void Motion_Reset(void)
-{
-    s_motion.mode = MOTION_MODE_IDLE;
-    if (s_motion.initialized)
-    {
-        Pid_Reset(&s_motion.pid_x);
-        Pid_Reset(&s_motion.pid_y);
-        Pid_Reset(&s_motion.pid_yaw);
-        memset(&s_motion.traj, 0, sizeof(s_motion.traj));
-    }
-}
-
-void Motion_Stop(void)
-{
-    Motion_Reset();
-    if (s_motion.initialized)
-    {
-        (void)motion_send(0.0f, 0.0f, 0.0f);
-    }
-}
-
-bool Motion_IsDone(void)
-{
-    return s_motion.mode == MOTION_MODE_IDLE;
-}
-
-MotionMode_t Motion_GetMode(void)
-{
-    return s_motion.mode;
-}
-
-static void motion_output_set(MecanumVelocity_t *out, float vx_body, float vy_body, float wz_rad_s)
-{
-    out->vx_mm_s  = vx_body;
-    out->vy_mm_s  = vy_body;
-    out->wz_rad_s = wz_rad_s;
-}
-
-/* 计算本周期车体系速度输出（不写电机）；IDLE 时输出零速度。 */
-static error_code_t motion_compute_output(float dt_s, MecanumVelocity_t *out)
-{
-    error_code_t  err;
-    MecanumPose_t pose;
-
-    if (!(dt_s > 0.0f) || (out == NULL))
-    {
-        return ERR_PARAM;
-    }
-    if (!s_motion.initialized)
-    {
-        return ERR_STATE;
-    }
-
-    /* 模式 3 也需要当前航向；其他模式需要位姿，统一先取当前世界系位姿 */
-    err = ChassisOdometry_GetPose(&pose);
-    if (err != ERR_NONE)
-    {
-        return err;
-    }
+    velocity->vx_mm_s  = 0.0f;
+    velocity->vy_mm_s  = 0.0f;
+    velocity->wz_rad_s = 0.0f;
 
     switch (s_motion.mode)
     {
     case MOTION_MODE_IDLE:
-        motion_output_set(out, 0.0f, 0.0f, 0.0f);
-        return ERR_NONE;
+        break;
 
     case MOTION_MODE_MOVE_TO_POSE:
-        return motion_move_to_pose_step(&pose, dt_s, out);
+        if (!s_motion.traj_planned)
+        {
+            /* 首次计算时才用本拍位姿作为规划起点（SetMode 只设目标，不读位姿）。 */
+            motion_traj_plan(pose);
+            s_motion.traj_planned = true;
+        }
+        err = motion_move_to_pose_step(pose, dt_s, velocity);
+        break;
 
     case MOTION_MODE_HEADING_SPEED:
     {
-        float eyaw     = Math_WrapDeg180(s_motion.target_yaw - pose.yaw_deg);
+        float eyaw     = Math_WrapDeg180(s_motion.target_yaw - pose->yaw_deg);
         float wz_deg_s = Pid_UpdatePosition(&s_motion.pid_yaw, eyaw, dt_s);
 
         /* 车体 vx/vy 平移（可前进/后退/横移/斜向），yaw 闭环转到并保持目标角度 */
-        motion_output_set(out, s_motion.target_vx, s_motion.target_vy,
-                          wz_deg_s * MOTION_DEG2RAD);
-        return ERR_NONE;
+        velocity->vx_mm_s  = s_motion.target_vx;
+        velocity->vy_mm_s  = s_motion.target_vy;
+        velocity->wz_rad_s = wz_deg_s * MOTION_DEG2RAD;
+        break;
     }
 
     case MOTION_MODE_WORLD_VELOCITY:
@@ -529,40 +467,22 @@ static error_code_t motion_compute_output(float dt_s, MecanumVelocity_t *out)
 
         motion_world_to_body(s_motion.world_velocity.vx_mm_s,
                              s_motion.world_velocity.vy_mm_s,
-                             pose.yaw_deg, &vx_body, &vy_body);
-        motion_output_set(out, vx_body, vy_body, wz);
-        return ERR_NONE;
+                             pose->yaw_deg, &vx_body, &vy_body);
+        velocity->vx_mm_s  = vx_body;
+        velocity->vy_mm_s  = vy_body;
+        velocity->wz_rad_s = wz;
+        break;
     }
 
     default:
-        return ERR_STATE;
+        s_motion.mode = MOTION_MODE_IDLE;
+        err           = ERR_STATE;
+        break;
     }
-}
 
-error_code_t Motion_UpdateVelocity(float dt_s, MecanumVelocity_t *out_velocity)
-{
-    if (out_velocity == NULL)
+    if (mode != NULL)
     {
-        return ERR_PARAM;
+        *mode = s_motion.mode;
     }
-    return motion_compute_output(dt_s, out_velocity);
-}
-
-error_code_t Motion_Update(float dt_s)
-{
-    MecanumVelocity_t body;
-    bool              was_idle = s_motion.initialized &&
-                                 (s_motion.mode == MOTION_MODE_IDLE);
-    error_code_t      err;
-
-    err = motion_compute_output(dt_s, &body);
-    if (err != ERR_NONE)
-    {
-        return err;
-    }
-    if (was_idle)
-    {
-        return ERR_NONE; /* 保持旧行为：IDLE 时不下发 */
-    }
-    return ChassisControl_SetBodyVelocity(&body);
+    return err;
 }

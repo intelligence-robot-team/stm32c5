@@ -1,9 +1,12 @@
 /**
  ******************************************************************************
  * @file    topics.h
- * @brief   项目级 Topic 初始化与统一控制命令的发布/接收接口。
+ * @brief   项目级 Topic 声明与定义（只放 Topic 对象，不含 .c）。
  *
- * Topic / Subscriber 存储由 topics.c 私有管理，其他模块不直接访问。
+ * Topic 只保存消息大小、订阅者列表与发布锁。Topic 的初始化由发布它的任务
+ * 在 Init 中完成；Subscriber 由使用它的任务自行 include 本头文件后创建对象，
+ * 并调用 PubSub_Subscribe() 注册。调用方直接对对象地址调用通用
+ * PubSub_Publish() / PubSub_Receive()。
  ******************************************************************************
  */
 
@@ -11,22 +14,21 @@
 #define TOPICS_H
 
 #include "pubsub.h"
-#include "motion_cmd.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/* 初始化全部 Topic 与 Subscriber；须在创建任务前调用。
- * 仿真复位时可在确认没有任务使用这些 Topic 后重新调用。 */
-PubSubStatus_t Topics_Init(void);
+/* 多个编译单元都会 include 本头文件：用 weak / selectany 保证链接器只保留一份
+ * 对象实例，调用方无需额外写 extern 声明。 */
+#if defined(_MSC_VER)
+#define TOPICS_VAR __declspec(selectany)
+#else
+#define TOPICS_VAR __attribute__((weak))
+#endif
 
-/* 发布一条统一控制命令（仅 command_task 调用）。 */
-PubSubStatus_t Topics_PublishMotionCmd(const MotionCmd_t *cmd, TickType_t lock_wait,
-                                       PubSubResult_t *res);
-
-/* 接收一条统一控制命令（仅 control_task 调用）；wait=0 时无消息返回 PUBSUB_TIMEOUT。 */
-PubSubStatus_t Topics_ReceiveMotionCmd(MotionCmd_t *out_cmd, TickType_t wait);
+TOPICS_VAR Topic_t g_motion_topic   = {0}; /* MotionCmd_t：统一控制命令，command_task → control_task（LATEST ×1） */
+TOPICS_VAR Topic_t g_feedback_topic = {0}; /* MecanumPose_t：位姿反馈，control_task → command_task（LATEST ×1） */
 
 #ifdef __cplusplus
 }

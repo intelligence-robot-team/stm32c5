@@ -1,24 +1,24 @@
 /**
  ******************************************************************************
  * @file    command_task.c
- * @brief   命令任务：事件驱动，收命令、做计数心跳、转换控制命令并回传遥测。
+ * @brief   命令任务：事件驱动，收命令、做计数心跳、转换控制命令并回传位姿。
  *
  * 只做通信与控制意图翻译，不写电机：
- *   - BSP 的 FDCAN1 RX 中断把 CanFrame 写入 Can 槽位后调 CommandTask_NotifyFromIsr()；
- *     本任务从 ulTaskNotifyTake() 立即醒来，并用 while(RemoteCmdSource_Pop()) 取完消息；
- *   - 只有 DTO.seq 变化才刷新心跳；超过 APP_COMMAND_HEARTBEAT_TIMEOUT_MS 没变化就
- *     发布一条 MotionCmd_t(STOP)（只发布这一条，不再直接发底盘命令）；
- *   - 每条新消息都转换成统一的 MotionCmd_t 并通过 Topics_PublishMotionCmd() 发布：
+ *   - FDCAN1 RX 中断把 CanFrame 写入 Can 槽位后调 CommandTask_NotifyFromIsr()；
+ *     本任务从 ulTaskNotifyTake() 立即醒来，直接 while (HostLink_Read(...)) 取完原始帧，
+ *     按上位机协议直接解析并填充 MotionCmd_t；
+ *   - 只有帧内 seq 变化才刷新心跳；超过 APP_COMMAND_HEARTBEAT_TIMEOUT_MS 没变化就
+ *     发布一条 MotionCmd_t(STOP)；
+ *   - 解析出的 MotionCmd_t 与上一条已发布命令不同时才发布：
  *       mode 0 / 非法 → MOTION_CMD_STOP
  *       mode 1/2/3   → 对应运动闭环模式
  *       mode 4       → MOTION_CMD_BODY_VELOCITY（车体系速度直通）
- *     seq 变化但指令语义相同会复用原 cmd_id；control_task 用 cmd_id 识别重复下发，
- *     避免每次心跳都重置轨迹/PID；
- *   - 每个 APP_TELEMETRY_PERIOD_MS 读一次 ChassisFeedback_GetLatest() 并调
- *     RemoteFeedback_Send()；实际组帧/发送由通讯层实现。
+ *     同一指令的周期心跳不重复发布，control_task 收到一条就执行一次；
+ *   - 每个 APP_TELEMETRY_PERIOD_MS 从 PubSub 取最新 MecanumPose_t 位姿，
+ *     按暂定上行帧格式直接 HostLink_Write 给上位机。
  *
- * 线程关系：command_task 是统一控制命令 Topic 的唯一生产者、遥测快照的唯一消费者；
- * control_task 是唯一消费者和唯一电机输出者。
+ * 线程关系：command_task 是统一控制命令 Topic 的唯一生产者、位姿反馈 Topic 的唯一
+ * 消费者；control_task 是命令唯一消费者、位姿唯一生产者，也是唯一电机输出者。
  ******************************************************************************
  */
 
@@ -27,15 +27,26 @@
 #include "task.h"
 #include "app_config.h"
 #include "time_service.h"
-#include "remote_cmd.h"
 #include "motion_cmd.h"
-#include "chassis_feedback.h"
 #include "topics.h"
 #include "pubsub.h"
+#include "host_link.h"
+#include "device_handles.h"
 #include <stdbool.h>
 #include <string.h>
 
+/* 上行反馈帧（暂定，Q-4 物理协议确定后可调整）：标准帧 ID 0x101，8 字节小端：
+ *   [0..1] x_mm (int16)   [2..3] y_mm (int16)
+ *   [4..5] yaw (0.01°, int16)   [6..7] 保留 0 */
+#define COMMAND_FEEDBACK_CAN_ID 0x101U
+#define COMMAND_FEEDBACK_YAW_LSB_PER_DEG 100.0f
+
 static TaskHandle_t s_command_task_handle = NULL;
+static HostLink    *s_host_link = NULL;
+
+/* command_task 自己的位姿反馈订阅者与队列存储（任务入口注册进 g_feedback_topic）。 */
+static Subscriber_t s_feedback_sub;
+static _Alignas(8) uint8_t s_feedback_buf[sizeof(MecanumPose_t)];
 
 /* 供 BSP 的 FDCAN1 RX 中断调用：只发任务通知，不解析、不分发。
  * （PC 仿真里由 bsp_callbacks.c 的 Bsp_OnHostCanRxFrame 在 Can_PushRxFrame 之后调用。） */
@@ -47,212 +58,215 @@ void CommandTask_NotifyFromIsr(void)
     }
 }
 
-typedef struct
-{
-    uint32_t       cmd_id;       /* 当前执行意图编号；换语义/重连/超时停车时 +1 */
-    RemoteCmdDto_t last_cmd;     /* 最近一条语义已转换的遥控指令 */
-    bool           last_cmd_valid;
+/* 上位机下行帧（暂定，Q-1 / Q-4 物理协议确定后可调整）：8 字节小端
+ *   [0] mode  [1] seq  [2..3] A  [4..5] B  [6..7] C
+ * 直接解析成统一 MotionCmd_t；seq 单独返回，只用于通信心跳计数。
+ * 非法 mode 按安全侧映射为 STOP。整个结构体先清零，便于按内容比较。 */
+#define COMMAND_REMOTE_YAW_DEG_PER_LSB  0.1f   /* mode 1/2 的 C：0.1°/LSB */
+#define COMMAND_REMOTE_WZ_RAD_S_PER_LSB 0.001f /* mode 3/4 的 C：0.001 rad/s/LSB */
 
-    uint8_t        last_seq;
-    bool           have_seq;
-    uint32_t       last_rx_ms;   /* 本地 Time_NowMs 时刻，不是消息字段 */
-    bool           connected;
-} CommandTaskState_t;
-
-static void command_publish_motion(const MotionCmd_t *cmd)
+static bool command_parse_remote_frame(const CanFrame *frame, MotionCmd_t *cmd,
+                                       uint8_t *seq)
 {
-    (void)Topics_PublishMotionCmd(cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), NULL);
-}
+    uint8_t mode;
+    int16_t a;
+    int16_t b;
+    int16_t c;
 
-/* 比较两条上位机指令的语义内容；seq 是心跳计数，不参与比较。 */
-static bool command_same_payload(const RemoteCmdDto_t *a, const RemoteCmdDto_t *b)
-{
-    if (a->mode != b->mode)
+    if ((frame == NULL) || (cmd == NULL) || (seq == NULL) || (frame->len < 8U))
     {
         return false;
     }
-    if (a->mode == (uint8_t)REMOTE_MODE_STOP)
-    {
-        return true; /* STOP 的 a/b/c 忽略 */
-    }
-    return (a->a == b->a) && (a->b == b->b) && (a->c == b->c);
-}
+    mode  = frame->data[0];
+    *seq  = frame->data[1];
+    a     = (int16_t)((uint16_t)frame->data[2] | ((uint16_t)frame->data[3] << 8));
+    b     = (int16_t)((uint16_t)frame->data[4] | ((uint16_t)frame->data[5] << 8));
+    c     = (int16_t)((uint16_t)frame->data[6] | ((uint16_t)frame->data[7] << 8));
 
-/* 把 RemoteCmdDto_t 映射为统一的 MotionCmd_t。非法 mode 按安全侧映射为 STOP。 */
-static void command_make_motion(const RemoteCmdDto_t *remote, uint32_t cmd_id,
-                                MotionCmd_t *cmd)
-{
     memset(cmd, 0, sizeof(*cmd));
-    cmd->cmd_id = cmd_id;
-
-    switch (remote->mode)
+    switch (mode)
     {
-    case REMOTE_MODE_MOVE_TO_POSE:
+    case 1U:
         cmd->type           = MOTION_CMD_MOVE_TO_POSE;
-        cmd->u.pose.x_mm    = (float)remote->a;
-        cmd->u.pose.y_mm    = (float)remote->b;
-        cmd->u.pose.yaw_deg = (float)remote->c * REMOTE_YAW_DEG_PER_LSB;
+        cmd->u.pose.x_mm    = (float)a;
+        cmd->u.pose.y_mm    = (float)b;
+        cmd->u.pose.yaw_deg = (float)c * COMMAND_REMOTE_YAW_DEG_PER_LSB;
         break;
 
-    case REMOTE_MODE_HEADING_SPEED:
+    case 2U:
         cmd->type                  = MOTION_CMD_HEADING_SPEED;
-        cmd->u.heading.vx_mm_s     = (float)remote->a;
-        cmd->u.heading.vy_mm_s     = (float)remote->b;
-        cmd->u.heading.heading_deg = (float)remote->c * REMOTE_YAW_DEG_PER_LSB;
+        cmd->u.heading.vx_mm_s     = (float)a;
+        cmd->u.heading.vy_mm_s     = (float)b;
+        cmd->u.heading.heading_deg = (float)c * COMMAND_REMOTE_YAW_DEG_PER_LSB;
         break;
 
-    case REMOTE_MODE_WORLD_VELOCITY:
+    case 3U:
         cmd->type                     = MOTION_CMD_WORLD_VELOCITY;
-        cmd->u.world_velocity.vx_mm_s = (float)remote->a;
-        cmd->u.world_velocity.vy_mm_s = (float)remote->b;
+        cmd->u.world_velocity.vx_mm_s = (float)a;
+        cmd->u.world_velocity.vy_mm_s = (float)b;
         cmd->u.world_velocity.wz_rad_s =
-            (float)remote->c * REMOTE_WZ_RAD_S_PER_LSB;
+            (float)c * COMMAND_REMOTE_WZ_RAD_S_PER_LSB;
         break;
 
-    case REMOTE_MODE_BODY_VELOCITY:
+    case 4U:
         cmd->type                    = MOTION_CMD_BODY_VELOCITY;
-        cmd->u.body_velocity.vx_mm_s = (float)remote->a;
-        cmd->u.body_velocity.vy_mm_s = (float)remote->b;
+        cmd->u.body_velocity.vx_mm_s = (float)a;
+        cmd->u.body_velocity.vy_mm_s = (float)b;
         cmd->u.body_velocity.wz_rad_s =
-            (float)remote->c * REMOTE_WZ_RAD_S_PER_LSB;
+            (float)c * COMMAND_REMOTE_WZ_RAD_S_PER_LSB;
         break;
 
-    case REMOTE_MODE_STOP:
+    case 0U:
     default:
         cmd->type = MOTION_CMD_STOP;
         break;
     }
+    return true;
 }
 
-/* 断连/启动时的安全停机：只发统一 STOP 命令，由 control_task 通过同一输出接口写零速。 */
-static void command_publish_stop(CommandTaskState_t *state)
+static int16_t command_quantize_i16(float value)
 {
-    MotionCmd_t cmd;
-
-    state->cmd_id++;
-    memset(&cmd, 0, sizeof(cmd));
-    cmd.type   = MOTION_CMD_STOP;
-    cmd.cmd_id = state->cmd_id;
-    command_publish_motion(&cmd);
-    state->last_cmd_valid = false;
+    if (value > 32767.0f)
+    {
+        value = 32767.0f;
+    }
+    else if (value < -32768.0f)
+    {
+        value = -32768.0f;
+    }
+    return (int16_t)((value >= 0.0f) ? (value + 0.5f) : (value - 0.5f));
 }
 
-static void command_handle_remote(CommandTaskState_t *state, const RemoteCmdDto_t *remote)
+/* 把 control_task 传出的位姿按暂定上行帧格式写回上位机。 */
+static void command_send_feedback(HostLink *link, const MecanumPose_t *pose)
 {
-    MotionCmd_t cmd;
-    bool        changed;
+    CanFrame frame;
+    int16_t  x_mm;
+    int16_t  y_mm;
+    int16_t  yaw;
 
-    changed = !state->last_cmd_valid ||
-              !command_same_payload(remote, &state->last_cmd);
-    if (changed)
+    if ((link == NULL) || (pose == NULL))
     {
-        state->cmd_id++;
+        return;
     }
+    x_mm = command_quantize_i16(pose->x_mm);
+    y_mm = command_quantize_i16(pose->y_mm);
+    yaw  = command_quantize_i16(pose->yaw_deg * COMMAND_FEEDBACK_YAW_LSB_PER_DEG);
 
-    /* 同一意图的每个心跳仍发布同一个 cmd_id 的命令：
-     * control_task 会按 cmd_id 去重；若上一次设置因瞬时状态失败而没被接受，
-     * 下一次心跳还能重试。 */
-    command_make_motion(remote, state->cmd_id, &cmd);
-    command_publish_motion(&cmd);
-
-    state->last_cmd       = *remote;
-    state->last_cmd_valid = true;
-}
-
-static uint32_t command_wait_ms(const CommandTaskState_t *state,
-                                uint32_t now_ms, uint32_t next_tx_ms)
-{
-    uint32_t wait_ms = 1U;
-    int32_t  tx_left = (int32_t)(next_tx_ms - now_ms);
-
-    if (tx_left > 0)
-    {
-        wait_ms = (uint32_t)tx_left;
-    }
-
-    if (state->connected)
-    {
-        uint32_t elapsed   = now_ms - state->last_rx_ms;
-        uint32_t hb_left   = (APP_COMMAND_HEARTBEAT_TIMEOUT_MS >= elapsed)
-                           ? (APP_COMMAND_HEARTBEAT_TIMEOUT_MS - elapsed + 1U)
-                           : 1U;
-        if (hb_left < wait_ms)
-        {
-            wait_ms = hb_left;
-        }
-    }
-    return (wait_ms == 0U) ? 1U : wait_ms;
+    frame.id       = COMMAND_FEEDBACK_CAN_ID;
+    frame.extended = 0U;
+    frame.len      = 8U;
+    memset(frame.data, 0, sizeof(frame.data));
+    frame.data[0] = (uint8_t)((uint16_t)x_mm & 0xFFU);
+    frame.data[1] = (uint8_t)(((uint16_t)x_mm >> 8) & 0xFFU);
+    frame.data[2] = (uint8_t)((uint16_t)y_mm & 0xFFU);
+    frame.data[3] = (uint8_t)(((uint16_t)y_mm >> 8) & 0xFFU);
+    frame.data[4] = (uint8_t)((uint16_t)yaw & 0xFFU);
+    frame.data[5] = (uint8_t)(((uint16_t)yaw >> 8) & 0xFFU);
+    HostLink_Write(link, &frame);
 }
 
 static void command_task_entry(void *arg)
 {
-    CommandTaskState_t state;
-    RemoteCmdDto_t     incoming;
-    uint32_t           next_tx_ms;
+    uint32_t    last_tx_ms = Time_NowMs();
+    uint32_t    last_rx_ms = 0U;
+    uint8_t     last_seq   = 0U;
+    bool        have_seq   = false;
+    bool        connected  = false;
+    MotionCmd_t last_cmd   = {.type = MOTION_CMD_STOP};
 
-    (void)arg;
-    memset(&state, 0, sizeof(state));
-    next_tx_ms = Time_NowMs();
+    if (PubSub_Subscribe(&g_feedback_topic, &s_feedback_sub,
+                         1U, PUBSUB_LATEST,
+                         s_feedback_buf, sizeof(s_feedback_buf)) != PUBSUB_OK)
+    {
+        vTaskDelete(NULL);
+        return;
+    }
 
     /* 上电先发一次 STOP，control_task 从默认 STOP 状态开始，收到后仍输出零速。 */
-    command_publish_stop(&state);
+    PubSub_Publish(&g_motion_topic, &last_cmd,
+                   pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 
     for (;;)
     {
         uint32_t now_ms = Time_NowMs();
-        uint32_t wait_ms;
+        CanFrame frame;
 
-        while (RemoteCmdSource_Pop(&incoming))
+        while (HostLink_Read(s_host_link, &frame) == ERR_NONE)
         {
-            if (state.have_seq && (incoming.seq == state.last_seq))
+            MotionCmd_t cmd;
+            uint8_t     seq;
+
+            if (!command_parse_remote_frame(&frame, &cmd, &seq))
+            {
+                continue;
+            }
+            if (have_seq && (seq == last_seq))
             {
                 continue; /* 计数没变：不是新消息，不刷新心跳、不重复转发 */
             }
 
-            state.have_seq   = true;
-            state.last_seq   = incoming.seq;
-            state.last_rx_ms = now_ms;
-            if (!state.connected)
+            have_seq   = true;
+            connected  = true;
+            last_seq   = seq;
+            last_rx_ms = now_ms;
+            if (memcmp(&cmd, &last_cmd, sizeof(cmd)) != 0)
             {
-                state.connected      = true;
-                state.last_cmd_valid = false; /* 重连后的第一条按新意图处理 */
+                PubSub_Publish(&g_motion_topic, &cmd,
+                               pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
+                last_cmd = cmd;
             }
-            command_handle_remote(&state, &incoming);
         }
 
         now_ms = Time_NowMs();
-        if (state.connected &&
-            ((uint32_t)(now_ms - state.last_rx_ms) > APP_COMMAND_HEARTBEAT_TIMEOUT_MS))
+        if (connected &&
+            ((uint32_t)(now_ms - last_rx_ms) > APP_COMMAND_HEARTBEAT_TIMEOUT_MS))
         {
-            state.connected = false;
-            command_publish_stop(&state);
+            connected = false;
+            last_cmd  = (MotionCmd_t){.type = MOTION_CMD_STOP};
+            PubSub_Publish(&g_motion_topic, &last_cmd,
+                           pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
         }
 
-        if ((int32_t)(now_ms - next_tx_ms) >= 0)
+        if ((uint32_t)(now_ms - last_tx_ms) >= APP_TELEMETRY_PERIOD_MS)
         {
-            Chassis_Feedback_t feedback;
+            MecanumPose_t pose;
 
-            if (ChassisFeedback_GetLatest(&feedback))
+            if (PubSub_Receive(&s_feedback_sub, &pose, 0U) == PUBSUB_OK)
             {
-                RemoteFeedback_Send(&feedback);
+                command_send_feedback(s_host_link, &pose);
             }
-            next_tx_ms += APP_TELEMETRY_PERIOD_MS;
-            if ((int32_t)(now_ms - next_tx_ms) >= 0)
-            {
-                next_tx_ms = now_ms + APP_TELEMETRY_PERIOD_MS;
-            }
+            last_tx_ms = now_ms;
         }
 
-        wait_ms = command_wait_ms(&state, now_ms, next_tx_ms);
-        (void)ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(APP_TELEMETRY_PERIOD_MS));
     }
 }
 
-error_code_t CommandTask_Init(void)
+error_code_t CommandTask_Init(HostLink *host)
 {
     BaseType_t ok;
 
+    if (host == NULL)
+    {
+        return ERR_PARAM;
+    }
+    s_host_link = host;
+
+    /* 命令 Topic 由生产者 command_task 在 Init 中初始化；仿真复位先 deinit 清理旧锁与
+     * 订阅表（Subscriber 的 queue），任务入口再重新 Subscribe。 */
+    PubSub_TopicDeinit(&g_motion_topic);
+    if (PubSub_TopicInit(&g_motion_topic, sizeof(MotionCmd_t)) != PUBSUB_OK)
+    {
+        return ERR_FAIL;
+    }
+
     ok = xTaskCreate(command_task_entry, "command", APP_COMMAND_STACK_WORDS, NULL,
                      APP_COMMAND_PRIORITY, &s_command_task_handle);
-    return (ok == pdPASS) ? ERR_NONE : ERR_FAIL;
+    if (ok != pdPASS)
+    {
+        return ERR_FAIL;
+    }
+    g_host_rx_notify = CommandTask_NotifyFromIsr;
+    return ERR_NONE;
 }

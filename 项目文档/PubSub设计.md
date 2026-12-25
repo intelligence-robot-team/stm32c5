@@ -22,12 +22,10 @@
 
 1_app/
 ├── topics/
-│   ├── topics.c
 │   └── topics.h
 ├── messages/
 │   ├── motion_cmd.h
-│   ├── chassis_feedback.h
-│   └── remote_cmd.h
+│   └── chassis_feedback.h
 └── tasks/
     ├── control_task.c/.h
     └── command_task.c/.h
@@ -75,7 +73,7 @@ struct PubSubTopic
 
 `Topic_t` 保存消息大小、订阅表、发布锁及静态控制块，不缓存业务消息。`Subscriber_t` 只保留订阅后仍需要的内容：队列句柄、静态控制块和投递策略。队列长度、消息大小和存储区只在 `PubSub_Subscribe()` 中用于校验和创建，创建成功后由 FreeRTOS 保存，不再重复存放。
 
-类型名沿用 `Topic_t` / `Subscriber_t`，函数名使用 `PubSub_` 前缀以标明所属模块；项目业务层的实例名使用 `g_topic_*` / `g_sub_*`。
+类型名沿用 `Topic_t` / `Subscriber_t`，函数名使用 `PubSub_` 前缀以标明所属模块；项目业务层的 Topic / Subscriber 对象直接定义在 `topics.h`（weak/selectany 保证多编译单元只保留一份实例），调用方 include 后直接对对象地址调用通用 `PubSub_Publish()` / `PubSub_Receive()`，不需要 `extern` 声明。
 
 调用方提供 Queue 的数据存储区。其容量至少为 `queue_len × topic->msg_size` 字节，且生命周期必须覆盖 Subscriber 的整个使用期。静态 Queue 创建需要控制块和消息数据区两部分内存。
 
@@ -98,14 +96,8 @@ typedef enum
     PUBSUB_ERR_CREATE
 } PubSubStatus_t;
 
-typedef struct
-{
-    UBaseType_t total;   /* 订阅者总数 */
-    UBaseType_t ok;      /* 投递成功数 */
-    UBaseType_t fail;    /* 投递失败数 */
-} PubSubResult_t;
-
 PubSubStatus_t PubSub_TopicInit(Topic_t *topic, size_t msg_size);
+PubSubStatus_t PubSub_TopicDeinit(Topic_t *topic);
 
 PubSubStatus_t PubSub_Subscribe(
     Topic_t *topic,
@@ -118,8 +110,7 @@ PubSubStatus_t PubSub_Subscribe(
 PubSubStatus_t PubSub_Publish(
     Topic_t *topic,
     const void *msg,
-    TickType_t lock_wait,
-    PubSubResult_t *res);
+    TickType_t lock_wait);
 
 PubSubStatus_t PubSub_Receive(
     Subscriber_t *sub,
@@ -129,7 +120,11 @@ PubSubStatus_t PubSub_Receive(
 
 ### `PubSub_TopicInit`
 
-传入 Topic 与非零消息大小，清空订阅表并用 `xSemaphoreCreateMutexStatic()` 创建发布锁。`topic->lock == NULL` 表示尚未初始化。每个 Topic 只初始化一次，须在任务启动前完成。
+传入 Topic 与非零消息大小，清空订阅表并用 `xSemaphoreCreateMutexStatic()` 创建发布锁。`topic->lock == NULL` 表示尚未初始化。须在任务启动前完成；对已初始化的 Topic 重新初始化前必须先调用 `PubSub_TopicDeinit()`。
+
+### `PubSub_TopicDeinit`
+
+注销 Topic：用 `vSemaphoreDelete()` 释放发布锁，对每个已注册 Subscriber 的静态 Queue 调用 `vQueueDelete()`，把 `sub->queue/policy` 复位后将订阅表清空，并将 `msg_size` 归零。调用前须确认没有任务正在发布或接收该 Topic。该接口供初始化失败回滚和仿真复位重建使用，业务层不得自行修改 Subscriber 字段。
 
 ### `PubSub_Subscribe`
 
@@ -139,7 +134,7 @@ FIFO 可使用大于零的队列长度。LATEST 必须使用长度 1。检查 `q
 
 ### `PubSub_Publish`
 
-验证 Topic 和消息后，用 `xSemaphoreTake()` 获取 Topic 锁。按注册顺序向每个 Subscriber 的 Queue 投递，用 `total/ok/fail` 统计结果，最后释放锁。`lock_wait` 只限制等待其他 Publisher 的锁，不会使 Queue 投递等待。
+验证 Topic 和消息后，用 `xSemaphoreTake()` 获取 Topic 锁。按注册顺序向每个 Subscriber 的 Queue 投递，内部统计成功/失败数量以决定返回状态（不再额外输出统计结构），最后释放锁。`lock_wait` 只限制等待其他 Publisher 的锁，不会使 Queue 投递等待。
 
 发布状态含义如下：
 
@@ -159,7 +154,7 @@ FIFO 可使用大于零的队列长度。LATEST 必须使用长度 1。检查 `q
 
 ## 5. FIFO 和 LATEST
 
-- FIFO 使用 `xQueueSend(queue, message, 0)`。队列满时此次投递失败，结果中 `fail` 加一，不能静默忽略。
+- FIFO 使用 `xQueueSend(queue, message, 0)`。队列满时此次投递失败，不计入成功数，不能静默忽略。
 - LATEST 使用 `xQueueOverwrite(queue, message)`，队列长度固定为 1。新值覆盖尚未读取的旧值。覆盖视为成功投递。
 - 所有发送均零等待。发布锁只序列化 Publisher，不会等待慢订阅者腾出队列空间。
 
@@ -210,62 +205,77 @@ Queue 消息数据区精确计算为：
 
 ## 9. 项目用法
 
-项目里的 Topic / Subscriber 对象是 `topics.c` 的私有 `static` 存储，`topics.h` 只声明初始化和收发函数，不暴露全局对象：
+项目级 Topic 对象只定义在 `topics.h`，**没有 `topics.c`**：头文件不设 TopicId 枚举、不 include 具体消息头、不写 `extern` 声明；多个编译单元 include 时用 `__attribute__((weak))` / `__declspec(selectany)` 保证链接器只保留一份实例。Topic 初始化和 Subscriber 创建都放在对应任务里：**谁发布 Topic，谁在自己的 Init 里初始化 Topic；谁消费，谁在自己的任务入口里创建 Subscriber 并 `PubSub_Subscribe()`**。调用方直接对对象地址调用通用 `PubSub_Publish()` / `PubSub_Receive()`：
 
 ```c
-/* app/topics/topics.h */
-PubSubStatus_t Topics_Init(void);
-PubSubStatus_t Topics_PublishMotionCmd(const MotionCmd_t *cmd,
-                                       TickType_t lock_wait, PubSubResult_t *res);
-PubSubStatus_t Topics_ReceiveMotionCmd(MotionCmd_t *out_cmd, TickType_t wait);
+/* app/topics/topics.h：只有 Topic 对象，没有 .c */
+#if defined(_MSC_VER)
+#define TOPICS_VAR __declspec(selectany)
+#else
+#define TOPICS_VAR __attribute__((weak))
+#endif
 
-/* app/topics/topics.c */
-static Topic_t      g_topic_motion_cmd;
-static Subscriber_t g_sub_motion_cmd;
-static uint8_t      s_motion_cmd_buf[sizeof(MotionCmd_t)];
+TOPICS_VAR Topic_t g_motion_topic = {0};   /* MotionCmd_t：command_task → control_task（LATEST ×1） */
+TOPICS_VAR Topic_t g_feedback_topic = {0}; /* MecanumPose_t：control_task → command_task（LATEST ×1） */
 
-PubSubStatus_t Topics_Init(void)
+/* app/tasks/command_task.c：命令 Topic 的生产者初始化 Topic；任务入口再 Subscribe 反馈 Topic */
+error_code_t CommandTask_Init(HostLink *host)
 {
-    PubSubStatus_t ret;
-
-    ret = PubSub_TopicInit(&g_topic_motion_cmd, sizeof(MotionCmd_t));
-    if (ret != PUBSUB_OK)
+    (void)PubSub_TopicDeinit(&g_motion_topic);
+    if (PubSub_TopicInit(&g_motion_topic, sizeof(MotionCmd_t)) != PUBSUB_OK)
     {
-        return ret;
+        return ERR_FAIL;
     }
+    /* 再 xTaskCreate(command_task_entry, ...)；入口内 Subscribe(&g_feedback_topic) */
+}
 
-    return PubSub_Subscribe(&g_topic_motion_cmd, &g_sub_motion_cmd,
-                            1U, PUBSUB_LATEST,
-                            s_motion_cmd_buf, sizeof(s_motion_cmd_buf));
+/* app/tasks/control_task.c：反馈 Topic 的生产者初始化 Topic；任务入口再 Subscribe 命令 Topic */
+error_code_t ControlTask_Init(void)
+{
+    (void)PubSub_TopicDeinit(&g_feedback_topic);
+    if (PubSub_TopicInit(&g_feedback_topic, sizeof(MecanumPose_t)) != PUBSUB_OK)
+    {
+        return ERR_FAIL;
+    }
+    /* 再 xTaskCreate(control_task_entry, ...)；入口内 Subscribe(&g_motion_topic) */
 }
 ```
 
-发布与接收通过本模块导出的函数完成，调用方不接触 Topic / Subscriber 指针：
+Task 入口内创建自己的 Subscriber 与静态队列存储：
 
 ```c
-PubSubResult_t res;
-PubSubStatus_t ret = Topics_PublishMotionCmd(
-    &cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), &res);
+static Subscriber_t s_motion_sub;
+static _Alignas(8) uint8_t s_motion_buf[sizeof(MotionCmd_t)];
 
+PubSub_Subscribe(&g_motion_topic, &s_motion_sub,
+                 1U, PUBSUB_LATEST, s_motion_buf, sizeof(s_motion_buf));
+```
+
+Topic 对象本身保存消息大小和订阅者列表；Subscriber 通过 `PubSub_Subscribe()` 注册进对应 Topic。发布与接收直接用通用 `PubSub_Publish()` / `PubSub_Receive()`，不在 topics 层或任务里再包一层转发；新增 Topic 只在 `topics.h` 定义 Topic 对象，由发布它的任务 Init 初始化、由消费任务 Init 订阅：
+
+```c
+PubSubStatus_t ret = PubSub_Publish(&g_motion_topic, &cmd,
+                                    pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 if (ret != PUBSUB_OK)
 {
     /* 应用层记录或处理投递失败，PubSub 不决定业务恢复策略。 */
 }
 
-if (Topics_ReceiveMotionCmd(&rx_cmd, 0U) == PUBSUB_OK)
+MotionCmd_t rx_cmd;
+if (PubSub_Receive(&s_motion_sub, &rx_cmd, 0U) == PUBSUB_OK)
 {
-    Chassis_ProcessCommand(&rx_cmd);
+    /* control_task 处理命令 */
 }
 ```
 
-原 `app_control` 的控制源仲裁已删除。2026-12-24 起 APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（LATEST）的唯一生产者，`control_task` 是唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者；两者分别通过 `Topics_PublishMotionCmd()` / `Topics_ReceiveMotionCmd()` 访问命令 Topic，Topic / Subscriber 对象本身是 `topics.c` 的内部 `static`。`command_task` 从遥控环形缓冲区读取 DTO，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。`Chassis_Feedback_t` 不走 PubSub，而是由 `control_task` 用双缓冲快照发布，`command_task` 调 `ChassisFeedback_GetLatest()` 读取。
+原 `app_control` 的控制源仲裁已删除。APP 只有两个任务：`command_task` 是统一 `MotionCmd_t`（LATEST）的唯一生产者，`control_task` 是命令的唯一消费者，也是唯一调用 `ChassisControl_SetBodyVelocity()` 的电机输出者。两者之间的另一条链路是位姿反馈：`control_task` 每拍把 `MecanumPose_t` 位姿直接发布到 `g_feedback_topic`（LATEST），`command_task` 订阅后每 20 ms `Can_Write()` 回传上位机。`command_task` 直接 `Can_Read()` 遥控槽位原始帧，不通过 PubSub 读取远程 DTO；mode 1~3 与 mode 4 都转换成同一种命令类型，没有 `ChassisCmd_t` 或跨任务路径切换延迟。导航等其他控制源的互斥仍由上层/CLI 负责。PubSub 的 Topic 锁只串行化广播内部对订阅队列的投递，不负责选择命令来源，也不能代替业务互斥。2026-12-25 删除 `topics.c` 与 `Topics_Init()`、无消费者的 remote Topic 预留和 `APP_REMOTE_RX_QUEUE_LEN`；订阅/发布统一只用 PubSub 通用接口，Subscriber 下放到使用它的任务自建。2026-12-26 删除 `ChassisFeedback_*` 双缓冲辅助与旧快照结构，反馈也统一经 PubSub 传递（仅 `pose`）；随后删除只有 `pose` 一个字段的 `Chassis_Feedback_t`，Topic 直接传 `MecanumPose_t`。
 
 ## 10. 初始化顺序
 
-1. `Topics_Init()` 初始化所有 Topic。
-2. 初始化各任务的 Subscriber，并检查每次初始化返回值。
-3. 所有注册成功后创建任务。
-4. 初始化失败时不启动依赖该 Topic 的任务，并由应用层报告错误。
+1. `CommandTask_Init()`：`PubSub_TopicDeinit()` + `PubSub_TopicInit()` 初始化命令 Topic（支持仿真复位重调），检查返回值后创建 `command_task`；任务入口内 `PubSub_Subscribe(&g_feedback_topic, ...)`。
+2. `ControlTask_Init()`：`PubSub_TopicDeinit()` + `PubSub_TopicInit()` 初始化反馈 Topic，创建 `control_task`；任务入口内创建命令 Subscriber 与静态队列存储并 `PubSub_Subscribe(&g_motion_topic, ...)`。
+3. `App_Init()` 先 `Time_Init()`，再按上述顺序调用两个任务的 Init，成功后启动调度器。
+4. 仿真复位重建时销毁任务 Fiber，再重新执行第 1、2 步；`PubSub_TopicDeinit()` 清理旧订阅并置空 Subscriber 的 queue，业务层不直接访问 Subscriber 字段。
 
 Topic、Subscriber 和 Queue 存储区都需保持静态生命周期。运行期间不提供订阅增删 API。
 
@@ -275,7 +285,7 @@ Topic、Subscriber 和 Queue 存储区都需保持静态生命周期。运行期
 - 未初始化时返回 `PUBSUB_ERR_UNINIT`。
 - Subscriber 重复注册返回 `PUBSUB_ERR_DUP`，Topic 容量耗尽返回 `PUBSUB_ERR_FULL`。
 - 存储区不足或大小乘法溢出返回 `PUBSUB_ERR_BUF`；FreeRTOS 创建 API 失败返回 `PUBSUB_ERR_CREATE`。
-- FIFO 满载属于逐 Subscriber 投递失败，通过 `PubSubResult_t` 向调用者报告。是否重试、降级或停车由应用层按消息业务决定。
+- FIFO 满载属于逐 Subscriber 投递失败，通过 `PUBSUB_PARTIAL` / `PUBSUB_ALL_FAIL` 状态向调用者报告。是否重试、降级或停车由应用层按消息业务决定。
 - 无订阅者返回 `PUBSUB_NO_SUBS`，避免误认为广播成功。
 
 ---

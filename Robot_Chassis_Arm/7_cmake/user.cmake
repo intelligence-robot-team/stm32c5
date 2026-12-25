@@ -8,11 +8,8 @@ set(USER_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 # 源文件：按目录逐个登记，不递归、不用 GLOB
 set(USER_SOURCES
-    # app
+    # app（messages/ 只放消息声明 .h，实现放 1_app 根目录）
     ${USER_ROOT}/1_app/app_init.c
-    ${USER_ROOT}/1_app/messages/chassis_feedback.c
-    ${USER_ROOT}/1_app/messages/remote_cmd.c
-    ${USER_ROOT}/1_app/topics/topics.c
     ${USER_ROOT}/1_app/tasks/control_task.c
     ${USER_ROOT}/1_app/tasks/command_task.c
     # service
@@ -40,16 +37,20 @@ set(USER_SOURCES
     # ${USER_ROOT}/5_common/message/chassis_message.c
     # middleware（6_middleware）：FreeRTOS-Plus-CLI 命令行解释器
     ${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c
+    # driver
+    ${USER_ROOT}/3_driver/can/can.c
     # device
-    ${USER_ROOT}/3_device/can/can.c
     ${USER_ROOT}/3_device/motor/motor.c
     ${USER_ROOT}/3_device/motor/motor_can.c
     ${USER_ROOT}/3_device/motor/motor_stepper_zdt_emm.c
     ${USER_ROOT}/3_device/motor/motor_stepper_zdt_x.c
     ${USER_ROOT}/3_device/imu/imu.c
     ${USER_ROOT}/3_device/imu/imu_atk.c
+    ${USER_ROOT}/3_device/host_link/host_link.c
+    ${USER_ROOT}/3_device/host_link/host_link_can.c
     # bsp
-    # ${USER_ROOT}/4_bsp/board_init.c
+    ${USER_ROOT}/4_bsp/board_init.c
+    ${USER_ROOT}/4_bsp/board_callback.c
 )
 
 set(USER_INCLUDE_DIRS
@@ -71,9 +72,11 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/5_common/filter
     ${USER_ROOT}/5_common/message
     ${USER_ROOT}/6_middleware/freertos_cli
-    ${USER_ROOT}/3_device/can
+    ${USER_ROOT}/3_driver/can
+    ${USER_ROOT}/3_device
     ${USER_ROOT}/3_device/motor
     ${USER_ROOT}/3_device/imu
+    ${USER_ROOT}/3_device/host_link
     ${USER_ROOT}/4_bsp
 )
 
