@@ -266,7 +266,7 @@ Addr | FD | DIR | ACC[2] | DEC[2] | VEL[2] | POS[4] | MODE | SYNC | 6B
 
 这样串口和 CAN 共用一套组帧：换物理层只改 CAN 层，换固件只改帧长与单位。底盘只有速度模式，实际只需处理单包路径，分包代码可以留空返回错误。
 
-## 4. 统一 Motor RPM 接口到协议值的换算
+## 4. 统一 Motor_t RPM 接口到协议值的换算
 
 device 对外统一接收电机轴 RPM。协议层负责将其编码为各固件所需的整数值，麦轮轮径与车体几何不参与电机协议换算。
 
@@ -295,11 +295,11 @@ Emm 子类的 `S_Vel_IS` 属性决定 raw 编码倍率，子类组帧代码读�
 | 协议 | 代码 | 备注 |
 |---|---|---|
 | `F3 AB EN SYNC 6B` | 暂未实现 | 当前接口只保留设置速度、请求/读取位置 |
-| `F6 …`（Emm 8B / X 9B） | `Motor_StepperZDT_Emm/X` 组数据域后调 `Motor_CAN_SendFrame()` | **组帧按固件分支**：长度、字段顺序、单位三处不同 |
+| `F6 …`（Emm 8B / X 9B） | `Motor_StepperZDT_Emm_t/X` 组数据域后调 `Motor_CAN_SendFrame()` | **组帧按固件分支**：长度、字段顺序、单位三处不同 |
 | `FE 98 SYNC 6B` | 暂未实现 | 当前接口只保留设置速度、请求/读取位置 |
-| `36 6B` 位置查询 | `Motor_RequestPosition()` | 只发查询不等待 |
-| 位置应答接收 | `Motor_StepperZDT_Emm_OnRxFrame()` / `Motor_StepperZDT_X_OnRxFrame()` | BSP CAN 回调按节点/型号调用；校验后 7 字节原样存子类单槽 `rx_frame[7]` 并置 `rx_frame_new`（不解析、返回 `error_code_t`） |
-| 0x36 应答解析 | `Motor_ReadEncoderPosition()`（连续累计 rev）/ `Motor_ReadEncoderDelta()`（本次增量 rev） | 读取时在临界区拷出单槽并清标志，有新帧才解析 `SIGN+POS[4]` 为 32 位补码计数（Emm 65536、X 3600 count/rev）；本叶子的 `static x_update_position_code()`（Emm 为 `emm_update_position_code()`）做模 2^32 差分并累计 int64，回绕/跨零在叶子内部吸收；`ReadEncoderDelta` 无新帧返回 0、从未有效返回 `ERR_NO_DATA` |
+| `36 6B` 位置查询 | `Motor_Request_Position()` | 只发查询不等待 |
+| 位置应答接收 | `Motor_StepperZDT_Emm_OnRxFrame()` / `Motor_StepperZDT_X_OnRxFrame()` | BSP CAN 回调按节点/型号调用；校验后 7 字节原样存子类单槽 `rx_frame[7]` 并置 `rx_frame_new`（不解析、返回 `error_code_m`） |
+| 0x36 应答解析 | `Motor_Read_Encoder_Position()`（连续累计 rev）/ `Motor_Read_Encoder_Delta()`（本次增量 rev） | 读取时在临界区拷出单槽并清标志，有新帧才解析 `SIGN+POS[4]` 为 32 位补码计数（Emm 65536、X 3600 count/rev）；本叶子的 `static x_update_position_code()`（Emm 为 `emm_update_position_code()`）做模 2^32 差分并累计 int64，回绕/跨零在叶子内部吸收；`ReadEncoderDelta` 无新帧返回 0、从未有效返回 `ERR_NO_DATA` |
 | `Cgi_TF`/`Cgp_TF` | 待加 | 堵转保护触发后主动上报上层并停车，否则表现为静默失效 |
 
 ## 6. 未实现的部分

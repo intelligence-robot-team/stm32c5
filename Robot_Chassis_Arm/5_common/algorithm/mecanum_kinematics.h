@@ -1,5 +1,4 @@
-/**
- ******************************************************************************
+/*!
  * @file    mecanum_kinematics.h
  * @brief   通用四轮麦轮运动学（与具体项目无关）：逆解、正解、轮缘线速度→RPM。
  *
@@ -12,9 +11,8 @@
  *     u_RL = vx + vy - k*wz
  *     u_FR = vx + vy + k*wz
  *     u_RR = vx - vy + k*wz
- * 共享类型（MecanumWheel_t / MecanumGeometry_t / MecanumVelocity_t / MecanumPose_t）
+ * 共享类型（MecanumWheel_m / MecanumGeometry_t / MecanumVelocity_t / MecanumPose_t）
  * 定义在 5_common/type/mecanum_types.h。
- ******************************************************************************
  */
 
 #ifndef MECANUM_KINEMATICS_H
@@ -28,24 +26,48 @@
 extern "C" {
 #endif
 
-/* 检查几何参数是否合法（D > 0，L >= 0，W >= 0，L + W > 0）。 */
-error_code_t MecanumKinematics_CheckGeometry(const MecanumGeometry_t *geometry);
+/*================================================= 对外函数声明 =================================================*/
+/*!
+ * @brief 检查麦轮几何参数是否合法（D > 0，L >= 0，W >= 0，L + W > 0）。
+ * @param geometry 麦轮几何参数。
+ * @return 成功返回 ERR_NONE；geometry 为空或任一参数不满足约束返回 ERR_PARAM。
+ */
+error_code_m MecanumKinematics_Check_Geometry(const MecanumGeometry_t *geometry);
 
-/* 逆运动学：车体速度 → 各轮接地线速度（mm/s，canonical 轮序 FL/RL/FR/RR）。 */
-error_code_t MecanumKinematics_Inverse(const MecanumGeometry_t *geometry,
+/*!
+ * @brief 逆运动学：由车体速度解算各轮接地线速度。
+ * @param geometry 麦轮几何参数。
+ * @param velocity 车体速度（vx、vy 单位 mm/s，wz 单位 rad/s）。
+ * @param wheel_linear_mm_s 输出各轮线速度，单位 mm/s，下标按 FL/RL/FR/RR 轮序。
+ * @return 成功返回 ERR_NONE；指针为空或几何参数非法返回 ERR_PARAM。
+ */
+error_code_m MecanumKinematics_Inverse(const MecanumGeometry_t *geometry,
                                        const MecanumVelocity_t *velocity,
                                        float wheel_linear_mm_s[MECANUM_WHEEL_NUM]);
 
-/* 正运动学：各轮接地线速度（mm/s） → 车体速度；
- * 同一线性映射也用于把“各轮位移增量 mm”换算成“车体系位移增量 mm”（此时忽略 wz）。 */
-error_code_t MecanumKinematics_Forward(const MecanumGeometry_t *geometry,
+/*!
+ * @brief 正运动学：由各轮接地线速度解算车体速度。
+ *
+ * 同一线性映射也可用于把“各轮位移增量 mm”换算成“车体系位移增量 mm”（此时忽略 wz）。
+ * @param geometry 麦轮几何参数。
+ * @param wheel_linear_mm_s 各轮线速度，单位 mm/s，下标按 FL/RL/FR/RR 轮序。
+ * @param velocity 输出车体速度。
+ * @return 成功返回 ERR_NONE；指针为空或几何参数非法返回 ERR_PARAM。
+ */
+error_code_m MecanumKinematics_Forward(const MecanumGeometry_t *geometry,
                                        const float wheel_linear_mm_s[MECANUM_WHEEL_NUM],
                                        MecanumVelocity_t *velocity);
 
-/* 轮缘线速度（mm/s） → 轮轴转速（RPM）。 */
-error_code_t MecanumKinematics_LinearToRpm(const MecanumGeometry_t *geometry,
-                                           const float wheel_linear_mm_s[MECANUM_WHEEL_NUM],
-                                           float wheel_rpm[MECANUM_WHEEL_NUM]);
+/*!
+ * @brief 轮缘线速度 → 轮轴转速。
+ * @param geometry 麦轮几何参数，仅使用轮径 D。
+ * @param wheel_linear_mm_s 各轮线速度，单位 mm/s。
+ * @param wheel_rpm 输出各轮转速，单位 RPM。
+ * @return 成功返回 ERR_NONE；指针为空或几何参数非法返回 ERR_PARAM。
+ */
+error_code_m MecanumKinematics_Linear_To_Rpm(const MecanumGeometry_t *geometry,
+                                             const float wheel_linear_mm_s[MECANUM_WHEEL_NUM],
+                                             float wheel_rpm[MECANUM_WHEEL_NUM]);
 
 #ifdef __cplusplus
 }
