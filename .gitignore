@@ -40,6 +40,14 @@
 !/.vscode/launch.json
 !/.vscode/tasks.json
 
+# .agents：只放行本工程自有的编码规范 skill
+#   mcu-* 系列是 EmberProbe 插件自带的 skill，保持忽略
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/embedded-coding-standard/
+
 # ---------- 3. 放行：工程目录（先整体放行，再逐个挑子项） ----------
 !/Robot_Chassis_Arm_cmake/
 /Robot_Chassis_Arm_cmake/*
@@ -87,5 +95,4 @@
 /Robot_Chassis_Arm_cmake/stm32c5xx_dfp/CMakeLists.txt
 /Robot_Chassis_Arm_cmake/stm32c5xx_drivers/CMakeLists.txt
 /Robot_Chassis_Arm_cmake/utilities/syscalls/CMakeLists.txt
-
 

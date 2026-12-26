@@ -195,7 +195,7 @@ error_code_m Can_Subscribe(Can_t *self, uint32_t id, uint32_t mask, uint8_t ext_
 	for (i = 0U; i < CAN_RX_SLOT_MAX; i++) {
 		CanRxSlot_t *s = &self->rx[i];
 
-		if (s->used != 0U) {
+	if (s->used != 0U) {
 			continue;
 		}
 
