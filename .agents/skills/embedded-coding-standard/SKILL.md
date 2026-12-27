@@ -40,12 +40,14 @@ description: 编写、修改、审查或重构本工程的 C/C++ 代码时使用
 在工程根目录执行：
 
 ```text
-node .agents/skills/embedded-coding-standard/scripts/check-behavior.js <目录或文件> [--base <git 引用>] [--rename <旧名>=<新名>] [--strict]
+node .agents/skills/embedded-coding-standard/scripts/check-behavior.js <目录或文件> [--base <git 引用>] [--rename <旧名>=<新名>] [--skip <目录名>] [--strict] [--combined] [--ignore-includes] [--max <条数>]
 ```
 
 - 第 2 步做过的改名，用 `--rename` 逐个登记（可重复），脚本会先把改动前版本的旧名换成新名再比较，改名就不会被当成差异。
 - 默认忽略记号的出现顺序，只比较每个记号出现的次数，所以函数位置被移动不会被误报；代价是发现不了“语句被调换”。怀疑有这类改动时加 `--strict`。
 - 退出码 0 表示没有差异，1 表示存在差异，2 表示参数或 git 错误。脚本只读取文件，不修改任何内容。
+- 默认逐文件比较。**代码在文件之间搬动时**（拆分或合并文件），逐文件比较会把搬走的代码同时报成“删除”和“新增”，这时改用 `--combined`：它把目录下所有文件的记号合在一起，与基准版本同一目录的全部文件比较，并单独列出新增和删除的文件。
+- 拆分或合并文件必然改变 `#include` 行，配合 `--combined` 时可加 `--ignore-includes` 忽略这些行。注意新文件的头文件保护、函数声明仍会显示为差异，需要逐条确认它们只是声明而没有新的执行逻辑。
 
 
 ## 硬性约束

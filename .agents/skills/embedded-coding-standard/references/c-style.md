@@ -80,7 +80,7 @@ ReadIMU()
 PID()
 ```
 
-内部函数（文件作用域）必须声明为 `static`：
+内部函数（文件作用域）均为小写，必须声明为 `static`：
 
 ```c
 static void motor_update(void);

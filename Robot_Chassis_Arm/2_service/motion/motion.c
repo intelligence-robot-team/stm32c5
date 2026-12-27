@@ -3,13 +3,14 @@
  * @brief   运动控制服务实现：位姿闭环（梯形参考轨迹前馈 + 参考跟踪反馈）、
  *          航向+前向速度、世界系速度三种模式。
  *
- * MOVE_TO_POSE：规划时从里程计当前位姿出发，平移与航向各自生成确定性梯形参考轨迹；
+ * MOVE_TO_POSE：规划时从里程计当前位姿出发，由 motion_traj 生成确定性梯形参考轨迹；
  * 每个周期先推进参考轨迹（前馈速度 + 速度环滞后补偿），再用“参考位姿 − 里程计位姿”的
  * 小增益反馈做修正，合成世界系速度后按当前航向旋转为车体系速度。
  */
 
 #include "motion.h"
 #include "motion_config.h"
+#include "motion_traj.h"
 #include "chassis_odometry.h"
 #include "pid.h"
 #include "math_utils.h"
@@ -17,34 +18,10 @@
 #include <string.h>
 
 /*================================================= 宏定义 =================================================*/
-#define MOTION_PI (3.14159265358979323846f)  /*!< 圆周率。 */
-#define MOTION_DEG2RAD (MOTION_PI / 180.0f)  /*!< 角度（deg）转弧度（rad）的系数。 */
-#define MOTION_TRAJ_POS_EPS_MM (1e-3f)       /*!< 平移剖面终点吸附阈值，单位 mm。 */
-#define MOTION_TRAJ_YAW_EPS_DEG (1e-3f)      /*!< 航向剖面终点吸附阈值，单位 deg。 */
-#define MOTION_TRAJ_YAW_STEP_EPS_DEG (1e-4f) /*!< 航向单步到达判定阈值，单位 deg。 */
+#define MOTION_PI (3.14159265358979323846f) /*!< 圆周率。 */
+#define MOTION_DEG2RAD (MOTION_PI / 180.0f) /*!< 角度（deg）转弧度（rad）的系数。 */
 
 /*================================================= 类型定义 =================================================*/
-/*!
- * @brief MOVE_TO_POSE 参考轨迹状态：确定性梯形剖面（平移 + 航向各自独立受限）。
- */
-typedef struct {
-	float start_x_mm;       /*!< 发起 MoveToPose 时的里程计位置（规划起点）。 */
-	float start_y_mm;       /*!< 规划起点 y。 */
-	float dir_x;            /*!< 平移方向单位向量（世界系）。 */
-	float dir_y;            /*!< 平移方向单位向量 y 分量。 */
-	float line_len_mm;      /*!< 起点到目标直线距离。 */
-	float s_mm;             /*!< 参考点沿直线已前进距离 [0, line_len]。 */
-	float v_ref_mm_s;       /*!< 参考线速度（带加速/制动约束）。 */
-	float acc_ref_mm_s2;    /*!< 参考线加速度（用于速度环滞后前馈补偿）。 */
-	float ref_x_mm;         /*!< 当前参考位置（世界系）。 */
-	float ref_y_mm;         /*!< 当前参考位置 y。 */
-	float yaw_ref_deg;      /*!< 当前参考航向。 */
-	float wz_ref_deg_s;     /*!< 参考角速度。 */
-	float alpha_ref_deg_s2; /*!< 参考角加速度（用于速度环滞后前馈补偿）。 */
-	bool trans_done;        /*!< 平移剖面结束（参考点 = 目标位置）。 */
-	bool yaw_done;          /*!< 航向剖面结束（参考航向 = 目标航向）。 */
-} MotionTraj_t;
-
 /*!
  * @brief 运动控制服务运行状态。
  */
@@ -100,159 +77,6 @@ static void motion_output_set(MecanumVelocity_t *out, float vx_body, float vy_bo
 }
 
 /*!
- * @brief 清零并初始化参考轨迹：从当前里程计位姿出发，走到 s_motion.target_pose。
- */
-static void motion_traj_plan(const MecanumPose_t *current) {
-	MotionTraj_t *tr = &s_motion.traj;
-	float dx = s_motion.target_pose.x_mm - current->x_mm;
-	float dy = s_motion.target_pose.y_mm - current->y_mm;
-	float len = sqrtf(dx * dx + dy * dy);
-	float dyaw;
-
-	/* 1：清零轨迹状态，以当前位姿作为参考起点 */
-	memset(tr, 0, sizeof(*tr));
-	tr->start_x_mm = current->x_mm;
-	tr->start_y_mm = current->y_mm;
-	tr->ref_x_mm = current->x_mm;
-	tr->ref_y_mm = current->y_mm;
-
-	/* 2：平移剖面：起终点距离大于阈值才需要移动，否则直接标记平移完成 */
-	if (len > MOTION_TRAJ_POS_EPS_MM) {
-		tr->line_len_mm = len;
-		tr->dir_x = dx / len;
-		tr->dir_y = dy / len;
-		tr->trans_done = false;
-	} else {
-		tr->line_len_mm = 0.0f;
-		tr->dir_x = 0.0f;
-		tr->dir_y = 0.0f;
-		tr->trans_done = true;
-	}
-
-	/* 3：航向剖面：目标航向与当前航向差小于阈值则直接完成，否则以当前航向为参考起点 */
-	dyaw = Math_Wrap_Deg180(s_motion.target_pose.yaw_deg - current->yaw_deg);
-	if (fabsf(dyaw) <= MOTION_TRAJ_YAW_EPS_DEG) {
-		tr->yaw_ref_deg = s_motion.target_pose.yaw_deg;
-		tr->wz_ref_deg_s = 0.0f;
-		tr->yaw_done = true;
-	} else {
-		tr->yaw_ref_deg = Math_Wrap_Deg180(current->yaw_deg);
-		tr->wz_ref_deg_s = 0.0f;
-		tr->yaw_done = false;
-	}
-}
-
-/*!
- * @brief 推进平移参考剖面一步：v_ref 受 v_max 与制动距离 sqrt(2*a*rem) 约束，加速度限幅 a*dt。
- */
-static void motion_traj_step_translation(MotionTraj_t *tr, float dt_s) {
-	float rem;
-	float brake;
-	float v_bound;
-	float v_step;
-	float step;
-	float v_old;
-
-	/* 1：平移剖面已结束则保持零速度、零加速度 */
-	if (tr->trans_done) {
-		tr->v_ref_mm_s = 0.0f;
-		tr->acc_ref_mm_s2 = 0.0f;
-		return;
-	}
-
-	/* 2：参考点已越过终点：吸附到目标并结束平移剖面 */
-	rem = tr->line_len_mm - tr->s_mm;
-	if (rem <= 0.0f) {
-		tr->s_mm = tr->line_len_mm;
-		tr->v_ref_mm_s = 0.0f;
-		tr->acc_ref_mm_s2 = 0.0f;
-		tr->trans_done = true;
-		tr->ref_x_mm = s_motion.target_pose.x_mm;
-		tr->ref_y_mm = s_motion.target_pose.y_mm;
-		return;
-	}
-
-	/* 3：按制动距离与最大线速度求速度上界，再按加速度限幅逼近该上界（不低于 0） */
-	brake = sqrtf(2.0f * MOTION_TRAJ_MAX_LIN_ACCEL_MM_S2 * rem);
-	v_bound = (brake < MOTION_TRAJ_MAX_LINEAR_MM_S) ? brake : MOTION_TRAJ_MAX_LINEAR_MM_S;
-	v_step = MOTION_TRAJ_MAX_LIN_ACCEL_MM_S2 * dt_s;
-	v_old = tr->v_ref_mm_s;
-	tr->v_ref_mm_s += Math_Clamp(v_bound - tr->v_ref_mm_s, -v_step, v_step);
-	if (tr->v_ref_mm_s < 0.0f) {
-		tr->v_ref_mm_s = 0.0f;
-	}
-	tr->acc_ref_mm_s2 = (tr->v_ref_mm_s - v_old) / dt_s;
-
-	/* 4：前进一步；若本步即达终点，吸附到目标并结束平移剖面（结束时不再施加惯性补偿） */
-	step = tr->v_ref_mm_s * dt_s;
-	if (step >= (rem - MOTION_TRAJ_POS_EPS_MM)) {
-		tr->s_mm = tr->line_len_mm;
-		tr->v_ref_mm_s = 0.0f;
-		tr->acc_ref_mm_s2 = 0.0f;
-		tr->trans_done = true;
-		tr->ref_x_mm = s_motion.target_pose.x_mm;
-		tr->ref_y_mm = s_motion.target_pose.y_mm;
-	} else {
-		tr->s_mm += step;
-		tr->ref_x_mm = tr->start_x_mm + tr->dir_x * tr->s_mm;
-		tr->ref_y_mm = tr->start_y_mm + tr->dir_y * tr->s_mm;
-	}
-}
-
-/*!
- * @brief 推进航向参考剖面一步：沿最短方向，角加速度/角速度限幅，同样按 sqrt(2*alpha*rem) 制动。
- */
-static void motion_traj_step_yaw(MotionTraj_t *tr, float dt_s) {
-	float rem;
-	float abs_rem;
-	float sign;
-	float brake;
-	float w_bound;
-	float w_step;
-	float w_old;
-	float yaw_inc;
-
-	/* 1：航向剖面已结束则保持零角速度、零角加速度 */
-	if (tr->yaw_done) {
-		tr->wz_ref_deg_s = 0.0f;
-		tr->alpha_ref_deg_s2 = 0.0f;
-		return;
-	}
-
-	/* 2：剩余角差小于阈值：吸附到目标航向并结束航向剖面 */
-	rem = Math_Wrap_Deg180(s_motion.target_pose.yaw_deg - tr->yaw_ref_deg);
-	abs_rem = fabsf(rem);
-	if (abs_rem <= MOTION_TRAJ_YAW_EPS_DEG) {
-		tr->yaw_ref_deg = s_motion.target_pose.yaw_deg;
-		tr->wz_ref_deg_s = 0.0f;
-		tr->alpha_ref_deg_s2 = 0.0f;
-		tr->yaw_done = true;
-		return;
-	}
-
-	/* 3：按制动角距离与最大角速度求角速度上界，再按角加速度限幅逼近该上界 */
-	sign = (rem >= 0.0f) ? 1.0f : -1.0f;
-	brake = sqrtf(2.0f * MOTION_TRAJ_MAX_ANG_ACCEL_DEG_S2 * abs_rem);
-	w_bound =
-	    sign * ((brake < MOTION_TRAJ_MAX_ANGULAR_DEG_S) ? brake : MOTION_TRAJ_MAX_ANGULAR_DEG_S);
-	w_step = MOTION_TRAJ_MAX_ANG_ACCEL_DEG_S2 * dt_s;
-	w_old = tr->wz_ref_deg_s;
-	tr->wz_ref_deg_s += Math_Clamp(w_bound - tr->wz_ref_deg_s, -w_step, w_step);
-	tr->alpha_ref_deg_s2 = (tr->wz_ref_deg_s - w_old) / dt_s;
-
-	/* 4：前进一步；若本步即达目标航向，吸附到目标并结束航向剖面（结束时不再施加惯性补偿） */
-	yaw_inc = tr->wz_ref_deg_s * dt_s;
-	if (fabsf(yaw_inc) >= (abs_rem - MOTION_TRAJ_YAW_STEP_EPS_DEG)) {
-		tr->yaw_ref_deg = s_motion.target_pose.yaw_deg;
-		tr->wz_ref_deg_s = 0.0f;
-		tr->alpha_ref_deg_s2 = 0.0f;
-		tr->yaw_done = true;
-	} else {
-		tr->yaw_ref_deg = Math_Wrap_Deg180(tr->yaw_ref_deg + yaw_inc);
-	}
-}
-
-/*!
  * @brief MOVE_TO_POSE 一个控制周期：更新参考轨迹 → 前馈 + 反馈 → 输出车体速度。
  */
 static error_code_m motion_move_to_pose_step(const MecanumPose_t *pose, float dt_s,
@@ -277,7 +101,7 @@ static error_code_m motion_move_to_pose_step(const MecanumPose_t *pose, float dt
 	float wz_deg_s;
 
 	/* 1：到位判定：参考轨迹已规划完，且里程计实际位姿进入到位容差，则输出零速度并置 IDLE */
-	if (tr->trans_done && tr->yaw_done && (fabsf(ex_target) <= MOTION_POS_TOLERANCE_MM) &&
+	if (MotionTraj_Is_Done(tr) && (fabsf(ex_target) <= MOTION_POS_TOLERANCE_MM) &&
 	    (fabsf(ey_target) <= MOTION_POS_TOLERANCE_MM) &&
 	    (fabsf(eyaw_target) <= MOTION_YAW_TOLERANCE_DEG)) {
 		s_motion.mode = MOTION_MODE_IDLE;
@@ -288,8 +112,7 @@ static error_code_m motion_move_to_pose_step(const MecanumPose_t *pose, float dt
 	}
 
 	/* 2：推进参考轨迹（前馈）：平移与航向各自受限梯形剖面 */
-	motion_traj_step_translation(tr, dt_s);
-	motion_traj_step_yaw(tr, dt_s);
+	MotionTraj_Step(tr, &s_motion.target_pose, dt_s);
 
 	/* 3：反馈：误差 = 参考位姿（梯形轨迹当前期望值） − 实际位姿（里程计），
 	 *    乘小增益并限幅，位置修正按模长缩放，航向修正直接钳位 */
@@ -452,7 +275,7 @@ error_code_m Motion_Move_To_Pose(const MecanumPose_t *target_pose) {
 	Pid_Reset(&s_motion.pid_x);
 	Pid_Reset(&s_motion.pid_y);
 	Pid_Reset(&s_motion.pid_yaw);
-	motion_traj_plan(&current);
+	MotionTraj_Plan(&s_motion.traj, &current, &s_motion.target_pose);
 	s_motion.mode = MOTION_MODE_MOVE_TO_POSE;
 	return ERR_NONE;
 }
