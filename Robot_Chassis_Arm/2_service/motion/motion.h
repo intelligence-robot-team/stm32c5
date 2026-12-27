@@ -4,7 +4,8 @@
  *
  * 依赖 2_service/chassis 的对外接口：
  *   - ChassisOdometry_Get_Pose() 取世界系位姿（Request_Next 后首次调用会读取并积分）
- *   - ChassisControl_Set_Body_Velocity() 下发车体速度
+ * 本服务只计算车体速度，不直接写电机；车体速度由调用者通过
+ * ChassisControl_Set_Body_Velocity() 统一输出。
  *
  * 模式：
  *   1. MOVE_TO_POSE   ：世界系 X/Y 直线 + 航向各自按梯形速度剖面生成参考轨迹（前馈），
@@ -13,7 +14,12 @@
  *   3. WORLD_VELOCITY ：给定世界系 vx/vy 与 wz，按当前航向旋转到车体系下发（边走边转）。
  * 控制系统周期调用 Motion_Update_Velocity(dt_s, &velocity)（例如 5 ms 任务传 0.005f），
  * 再由调用者通过 ChassisControl_Set_Body_Velocity() 统一输出。
- * Motion_Update() 是旧的直接输出接口，只保留给仿真/独立调用者。
+ *
+ * 接口变更（2026-12-27）：旧的直接输出接口 Motion_Update() 与 Motion_Stop() 已删除。
+ * 原先调用它们的程序（如 PC 端仿真）需要改为：
+ *   - 每周期调用 Motion_Update_Velocity() 取得车体速度，再由自己调用
+ *     ChassisControl_Set_Body_Velocity() 下发；
+ *   - 需要停车时调用 Motion_Reset()，零速度同样由调用者在下一周期下发。
  */
 
 #ifndef MOTION_H
@@ -69,7 +75,8 @@ error_code_m Motion_Set_Heading_Speed(float vx_mm_s, float vy_mm_s, float headin
 
 /*!
  * @brief 模式 3。给定世界系速度（vx_mm_s / vy_mm_s / wz_rad_s）；
- *        每次 Update 按当前世界航向旋转成车体系速度下发，航向变化时自动保持世界系方向。
+ *        每次 Motion_Update_Velocity() 按当前世界航向旋转成车体系速度输出，
+ *        航向变化时自动保持世界系方向。
  * @param world_velocity 世界系目标速度。
  * @return ERR_NONE 成功；world_velocity 为空返回 ERR_PARAM；尚未 Init 返回 ERR_STATE。
  */
@@ -83,22 +90,6 @@ error_code_m Motion_Set_World_Velocity(const MecanumVelocity_t *world_velocity);
 void Motion_Reset(void);
 
 /*!
- * @brief 旧直接输出接口：切 IDLE、复位 PID/轨迹，并立即下发零车体速度。
- *        control_task 不使用该接口；保留给仿真/独立调用者。
- * @return None
- */
-void Motion_Stop(void);
-
-/*!
- * @brief 旧直接输出接口。取当前世界系位姿，按当前模式计算并直接下发车体速度；
- *        dt_s 为周期秒数（如 0.005f）。APP 控制路径请使用 Motion_Update_Velocity()。
- * @param dt_s 控制周期，单位 s，必须大于 0。
- * @return 里程计/底盘控制接口的错误码；参数非法返回 ERR_PARAM；尚未 Init 返回 ERR_STATE；
- *         MOVE_TO_POSE 到位后本次会下发零速度并返回 ERR_NONE。
- */
-error_code_m Motion_Update(float dt_s);
-
-/*!
  * @brief 按当前模式计算并只输出本周期车体系速度，不直接写电机。
  *        供 control_task 通过 ChassisControl_Set_Body_Velocity() 统一输出（单写者）。
  * @param dt_s 控制周期，单位 s，必须大于 0。
@@ -110,7 +101,7 @@ error_code_m Motion_Update(float dt_s);
 error_code_m Motion_Update_Velocity(float dt_s, MecanumVelocity_t *out_velocity);
 
 /*!
- * @brief 查询当前模式是否已结束（IDLE：未启动、已到位或已 Stop）。
+ * @brief 查询当前模式是否已结束（IDLE：未启动、已到位或已复位）。
  * @return true 当前为 IDLE；false 正在执行某一运动模式。
  */
 bool Motion_Is_Done(void);

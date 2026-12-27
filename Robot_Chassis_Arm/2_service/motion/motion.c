@@ -10,7 +10,6 @@
 
 #include "motion.h"
 #include "motion_config.h"
-#include "chassis_control.h"
 #include "chassis_odometry.h"
 #include "pid.h"
 #include "math_utils.h"
@@ -88,19 +87,6 @@ static void motion_world_to_body(float vx_world, float vy_world, float yaw_deg, 
 	}
 	*vx_body = vx;
 	*vy_body = vy;
-}
-
-/*!
- * @brief 组装车体速度并通过底盘控制接口直接下发。
- */
-static error_code_m motion_send(float vx_body, float vy_body, float wz_rad_s) {
-	MecanumVelocity_t body = {
-	    .vx_mm_s = vx_body,
-	    .vy_mm_s = vy_body,
-	    .wz_rad_s = wz_rad_s,
-	};
-
-	return ChassisControl_Set_Body_Velocity(&body);
 }
 
 /*!
@@ -538,19 +524,6 @@ void Motion_Reset(void) {
 }
 
 /*!
- * @brief 复位运动状态后，在已初始化时立即下发零车体速度。
- */
-void Motion_Stop(void) {
-	/* 1：复位运动状态 */
-	Motion_Reset();
-
-	/* 2：已初始化时下发零速度（忽略下发结果） */
-	if (s_motion.initialized) {
-		(void)motion_send(0.0f, 0.0f, 0.0f);
-	}
-}
-
-/*!
  * @brief 判断当前是否为 IDLE 模式。
  */
 bool Motion_Is_Done(void) {
@@ -575,27 +548,4 @@ error_code_m Motion_Update_Velocity(float dt_s, MecanumVelocity_t *out_velocity)
 
 	/* 2：计算并输出 */
 	return motion_compute_output(dt_s, out_velocity);
-}
-
-/*!
- * @brief 旧直接输出接口：计算车体系速度后直接下发给底盘控制（IDLE 时保持不下发）。
- */
-error_code_m Motion_Update(float dt_s) {
-	MecanumVelocity_t body;
-	bool was_idle = s_motion.initialized && (s_motion.mode == MOTION_MODE_IDLE);
-	error_code_m err;
-
-	/* 1：按当前模式计算车体系速度 */
-	err = motion_compute_output(dt_s, &body);
-	if (err != ERR_NONE) {
-		return err;
-	}
-
-	/* 2：保持旧行为：进入本函数时已是 IDLE 则不下发 */
-	if (was_idle) {
-		return ERR_NONE;
-	}
-
-	/* 3：直接下发给底盘控制 */
-	return ChassisControl_Set_Body_Velocity(&body);
 }
