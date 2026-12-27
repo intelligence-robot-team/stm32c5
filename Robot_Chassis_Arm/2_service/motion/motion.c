@@ -32,8 +32,6 @@ typedef struct {
 	float target_vy;                  /*!< HEADING_SPEED 车体左向速度 mm/s。 */
 	float target_yaw;                 /*!< HEADING_SPEED 目标角度 deg。 */
 	MecanumVelocity_t world_velocity; /*!< WORLD_VELOCITY 目标。 */
-	PidController_t pid_x; /*!< 保留：原世界 X 位置环（MOVE_TO_POSE 现用参考轨迹）。 */
-	PidController_t pid_y;   /*!< 保留：原世界 Y 位置环。 */
 	PidController_t pid_yaw; /*!< 角度环（HEADING_SPEED 使用）。 */
 	MotionTraj_t traj;       /*!< MOVE_TO_POSE 参考轨迹。 */
 	bool initialized;        /*!< 是否已完成 Init。 */
@@ -211,31 +209,19 @@ static error_code_m motion_compute_output(float dt_s, MecanumVelocity_t *out) {
 
 /*================================================= 对外接口实现 =================================================*/
 /*!
- * @brief 初始化三个 PID 控制器，并复位模式、目标与参考轨迹。
+ * @brief 初始化航向环 PID，并复位模式、目标与参考轨迹。
  */
 error_code_m Motion_Init(void) {
 	error_code_m err;
 
-	/* 1：初始化世界 X/Y 位置环 PID（保留），输出限幅为车体最大线速度 */
-	err = Pid_Init(&s_motion.pid_x, MOTION_PID_X_KP, MOTION_PID_X_KI, MOTION_PID_X_KD,
-	               -MOTION_MAX_LINEAR_MM_S, MOTION_MAX_LINEAR_MM_S);
-	if (err != ERR_NONE) {
-		return err;
-	}
-	err = Pid_Init(&s_motion.pid_y, MOTION_PID_Y_KP, MOTION_PID_Y_KI, MOTION_PID_Y_KD,
-	               -MOTION_MAX_LINEAR_MM_S, MOTION_MAX_LINEAR_MM_S);
-	if (err != ERR_NONE) {
-		return err;
-	}
-
-	/* 2：初始化航向环 PID，输出限幅为最大角速度 */
+	/* 1：初始化航向环 PID，输出限幅为最大角速度 */
 	err = Pid_Init(&s_motion.pid_yaw, MOTION_PID_YAW_KP, MOTION_PID_YAW_KI, MOTION_PID_YAW_KD,
 	               -MOTION_MAX_ANGULAR_DEG_S, MOTION_MAX_ANGULAR_DEG_S);
 	if (err != ERR_NONE) {
 		return err;
 	}
 
-	/* 3：复位模式、目标与参考轨迹，标记初始化完成 */
+	/* 2：复位模式、目标与参考轨迹，标记初始化完成 */
 	s_motion.mode = MOTION_MODE_IDLE;
 	s_motion.target_pose = (MecanumPose_t){0.0f, 0.0f, 0.0f};
 	s_motion.target_vx = 0.0f;
@@ -268,12 +254,10 @@ error_code_m Motion_Move_To_Pose(const MecanumPose_t *target_pose) {
 		return err;
 	}
 
-	/* 3：保存目标（yaw 归一）、复位 PID、规划参考轨迹并切换模式 */
+	/* 3：保存目标（yaw 归一）、复位航向环、规划参考轨迹并切换模式 */
 	s_motion.target_pose.x_mm = target_pose->x_mm;
 	s_motion.target_pose.y_mm = target_pose->y_mm;
 	s_motion.target_pose.yaw_deg = Math_Wrap_Deg180(target_pose->yaw_deg);
-	Pid_Reset(&s_motion.pid_x);
-	Pid_Reset(&s_motion.pid_y);
 	Pid_Reset(&s_motion.pid_yaw);
 	MotionTraj_Plan(&s_motion.traj, &current, &s_motion.target_pose);
 	s_motion.mode = MOTION_MODE_MOVE_TO_POSE;
@@ -337,10 +321,8 @@ void Motion_Reset(void) {
 	/* 1：切 IDLE */
 	s_motion.mode = MOTION_MODE_IDLE;
 
-	/* 2：已初始化时复位 PID 与参考轨迹 */
+	/* 2：已初始化时复位航向环与参考轨迹 */
 	if (s_motion.initialized) {
-		Pid_Reset(&s_motion.pid_x);
-		Pid_Reset(&s_motion.pid_y);
 		Pid_Reset(&s_motion.pid_yaw);
 		memset(&s_motion.traj, 0, sizeof(s_motion.traj));
 	}

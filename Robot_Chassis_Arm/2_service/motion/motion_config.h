@@ -3,8 +3,9 @@
  * @brief   运动控制服务参数：PID 增益、输出限幅、到位容差与 MoveToPose 参考轨迹参数。
  *
  * 单位约定：
- *   X/Y 位置环：输入误差 mm，输出世界系速度 mm/s
- *   角度环    ：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   角度环：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   X/Y 位置控制不使用 PID：MOVE_TO_POSE 由梯形参考轨迹前馈 +
+ *   参考跟踪反馈（MOTION_TRAJ_*）完成，见文件末尾。
  * TODO: 以下增益与限幅均为初始占位值，需台架整定。
  */
 
@@ -12,16 +13,6 @@
 #define MOTION_CONFIG_H
 
 /*================================================= 宏定义 =================================================*/
-/* 世界 X 轴位置环 PID 增益（mm -> mm/s） */
-#define MOTION_PID_X_KP (1.5f) /*!< X 位置环比例增益。 */
-#define MOTION_PID_X_KI (0.0f) /*!< X 位置环积分增益。 */
-#define MOTION_PID_X_KD (0.0f) /*!< X 位置环微分增益。 */
-
-/* 世界 Y 轴位置环 PID 增益（mm -> mm/s） */
-#define MOTION_PID_Y_KP (1.5f) /*!< Y 位置环比例增益。 */
-#define MOTION_PID_Y_KI (0.0f) /*!< Y 位置环积分增益。 */
-#define MOTION_PID_Y_KD (0.0f) /*!< Y 位置环微分增益。 */
-
 /* 角度环 PID 增益（deg -> deg/s） */
 #define MOTION_PID_YAW_KP (2.0f) /*!< 航向环比例增益。 */
 #define MOTION_PID_YAW_KI (0.0f) /*!< 航向环积分增益。 */
