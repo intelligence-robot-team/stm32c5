@@ -1,11 +1,11 @@
 # IMU 原始帧双缓冲：思路与实现
 
-> **实现更新（2026-12-22）**：`Imu_ATK` 的手写双缓冲已替换为 `5_common/general/buffer/double_buffer` 的 `DoubleBuffer`。当前结构是 `DoubleBuffer rx_buf; uint8_t rx_storage[2][IMU_ATK_ANGLE_FRAME_LEN];`：
+> **实现更新（2026-12-22）**：`Imu_ATK_t` 的手写双缓冲已替换为 `5_common/general/buffer/double_buffer` 的 `DoubleBuffer_t`。当前结构是 `DoubleBuffer_t rx_buf; uint8_t rx_storage[2][IMU_ATK_ANGLE_FRAME_LEN];`：
 > - `Imu_ATK_Init` 调 `DoubleBuffer_Init(&self->rx_buf, self->rx_storage, 11)`；
-> - `Imu_ATK_OnRx` 校验通过后调 `DoubleBuffer_Push(&self->rx_buf, &buf[i])`；
+> - `Imu_ATK_On_Rx` 校验通过后调 `DoubleBuffer_Push(&self->rx_buf, &buf[i])`；
 > - `imu_atk_read_raw` 在临界区调 `DoubleBuffer_Read(&self->rx_buf, frame)`（内部交换 read_idx/write_idx、清 `new_frame_pending` 并拷出 11 字节到局部），恢复中断后在临界区外解码/备份 `raw_deg`。
 >
-> `read_idx`/`write_idx`/`new_frame_pending` 现在都在通用 `DoubleBuffer` 内部，叶子不再直接访问。下面的手写结构、字段和代码段落保留作思路说明，**已不再对应当前 `imu_atk.c`**。
+> `read_idx`/`write_idx`/`new_frame_pending` 现在都在通用 `DoubleBuffer_t` 内部，叶子不再直接访问。下面的手写结构、字段和代码段落保留作思路说明，**已不再对应当前 `imu_atk.c`**。
 
 > 本文讲两个缓冲区如何保存**原始姿态帧**、发布和读取，不讲零位校准算法本身。
 > 对应代码：`Robot_Chassis_Arm/3_device/imu/imu.h/.c`、`imu_atk.h/.c`（2026-12-19）。
@@ -21,11 +21,11 @@
 | 要求 | 实现 |
 |---|---|
 | 双缓冲区存的是**数据帧**，不是解析后的数值 | `uint8_t rx_frame[2][11]`，每槽 11 字节原始帧 |
-| 中断里按下标把数据放缓冲区 | `Imu_ATK_OnRx` 找到完整合法帧后整帧拷到 `rx_frame[write_idx]` |
+| 中断里按下标把数据放缓冲区 | `Imu_ATK_On_Rx` 找到完整合法帧后整帧拷到 `rx_frame[write_idx]` |
 | 加一层简单判断：残缺帧不放入、不置位 | 帧头/长度越界/窗口内残帧/校验不过 → 滑过，不写入也不置位 `new_frame_pending` |
 | 正常帧放入并置位“数据已更新” | 拷完 11 字节后置 `new_frame_pending = true`；该标志用于读写速度不同时判断 |
 | 读时按下标取帧再解析 | `imu_atk_read_raw` 在临界区检查 pending、交换下标，退出后拷出 `read_idx` 槽并解码 int16→角度 |
-| 解析后返回外部，同时自己备份一份 | 解码结果先写 `raw_deg` 并置 `raw_valid = true`，再由 `GetAngle` 叠加 `offset_deg` 输出 |
+| 解析后返回外部，同时自己备份一份 | 解码结果先写 `raw_deg` 并置 `raw_valid = true`，再由 `Get_Angle` 叠加 `offset_deg` 输出 |
 | 写比读快：不断更新旧槽 | 中断反复覆盖同一个 `write_idx` 槽，pending 保持 true，任务下次读到最新完整帧 |
 | 读比写快：沿用上一周期拷贝值 | pending 为 false 时不交换、不读槽，直接用 `raw_deg` 缓存 |
 | 槽里没有 valid 字段 | 整帧写完才置 pending，pending 为真即表示 `write_idx` 槽是完整帧 |
@@ -65,7 +65,7 @@ struct Imu_ATK
 
 ## 4. 三个动作（文字）
 
-**① 中断收到一批 DMA 字节（`Imu_ATK_OnRx`）**
+**① 中断收到一批 DMA 字节（`Imu_ATK_On_Rx`）**
 
 滑动拆帧：不是 `55 55` 或长度非法（`LEN > 12`）或窗口内不完整（残帧）→ `i++` 继续找；逐字节累加校验和（前 `total-1` 字节）与末字节比对，不过也 `i++`。校验通过且 `TYPE=0x01, LEN=6` → 整帧 11 字节原样拷入 `rx_frame[write_idx]`，拷完置 `new_frame_pending = true`。其他合法类型跳过不占槽。**不做 int16→角度换算**。
 
@@ -75,7 +75,7 @@ struct Imu_ATK
 
 **③ 返回与备份**
 
-`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `Math_WrapDeg180(raw + offset_deg)`（通用数学工具）输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = Math_WrapDeg180(target - raw)`。两者都经 `->base.ops` 的 `GetAngle` / `SetAngle` 返回 `error_code_t`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_NONE`）。
+`imu_atk_get_angle` 读 `raw_deg` 后逐轴 `Math_Wrap_Deg180(raw + offset_deg)`（通用数学工具）输出 `ImuAngle_t`；`imu_atk_set_angle` 读 `raw_deg` 后逐轴 `offset_deg = Math_Wrap_Deg180(target - raw)`。两者都经 `->base.ops` 的 `Get_Angle` / `Set_Angle` 返回 `error_code_m`（无有效数据时 `ERR_NO_DATA`，成功 `ERR_NONE`）。
 
 ## 5. 时序
 
@@ -92,11 +92,11 @@ struct Imu_ATK
 
 ## 6. 代码
 
-### 6.1 中断侧入口 `Imu_ATK_OnRx`
+### 6.1 中断侧入口 `Imu_ATK_On_Rx`
 
 ```c
 /* 中断侧：只拆帧、做格式/校验判断，完整姿态角帧原样写入 write_idx 槽；不做角度解析 */
-void Imu_ATK_OnRx(Imu_ATK *self, const uint8_t *buf, uint16_t len)
+void Imu_ATK_On_Rx(Imu_ATK_t *self, const uint8_t *buf, uint16_t len)
 {
     uint16_t i = 0U;
     if ((self == NULL) || (buf == NULL) || (len == 0U)) return;
@@ -147,7 +147,7 @@ static bool imu_atk_decode_angle(const uint8_t *frame, ImuAngle_t *raw)
     return true;
 }
 
-static bool imu_atk_read_raw(Imu_ATK *self, ImuAngle_t *raw)
+static bool imu_atk_read_raw(Imu_ATK_t *self, ImuAngle_t *raw)
 {
     uint8_t idx;
     bool has_new = false;
@@ -185,32 +185,32 @@ static bool imu_atk_read_raw(Imu_ATK *self, ImuAngle_t *raw)
 }
 ```
 
-### 6.3 GetAngle / SetAngle（Ops 两项，返回 error_code_t）
+### 6.3 Get_Angle / Set_Angle（Ops 两项，返回 error_code_m）
 
 ```c
-static error_code_t imu_atk_get_angle(IMU *base, ImuAngle_t *angle)
+static error_code_m imu_atk_get_angle(Imu_t *base, ImuAngle_t *angle)
 {
-    Imu_ATK *self = container_of(base, Imu_ATK, base);
+    Imu_ATK_t *self = container_of(base, Imu_ATK_t, base);
     ImuAngle_t raw;
 
     if (!imu_atk_read_raw(self, &raw)) return ERR_NO_DATA;
 
-    angle->x_deg = Math_WrapDeg180(raw.x_deg + base->offset_deg.x_deg);
-    angle->y_deg = Math_WrapDeg180(raw.y_deg + base->offset_deg.y_deg);
-    angle->z_deg = Math_WrapDeg180(raw.z_deg + base->offset_deg.z_deg);
+    angle->x_deg = Math_Wrap_Deg180(raw.x_deg + base->offset_deg.x_deg);
+    angle->y_deg = Math_Wrap_Deg180(raw.y_deg + base->offset_deg.y_deg);
+    angle->z_deg = Math_Wrap_Deg180(raw.z_deg + base->offset_deg.z_deg);
     return ERR_NONE;
 }
 
-static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
+static error_code_m imu_atk_set_angle(Imu_t *base, const ImuAngle_t *angle)
 {
-    Imu_ATK *self = container_of(base, Imu_ATK, base);
+    Imu_ATK_t *self = container_of(base, Imu_ATK_t, base);
     ImuAngle_t raw;
 
     if (!imu_atk_read_raw(self, &raw)) return ERR_NO_DATA;
 
-    base->offset_deg.x_deg = Math_WrapDeg180(angle->x_deg - raw.x_deg);
-    base->offset_deg.y_deg = Math_WrapDeg180(angle->y_deg - raw.y_deg);
-    base->offset_deg.z_deg = Math_WrapDeg180(angle->z_deg - raw.z_deg);
+    base->offset_deg.x_deg = Math_Wrap_Deg180(angle->x_deg - raw.x_deg);
+    base->offset_deg.y_deg = Math_Wrap_Deg180(angle->y_deg - raw.y_deg);
+    base->offset_deg.z_deg = Math_Wrap_Deg180(angle->z_deg - raw.z_deg);
     return ERR_NONE;
 }
 ```
@@ -219,16 +219,16 @@ static error_code_t imu_atk_set_angle(IMU *base, const ImuAngle_t *angle)
 
 ## 7. BSP 胶水
 
-`Init` 不进 Ops；`Imu_ATK_OnRx` 不进 Ops；时钟/GPIO/DMA/NVIC 归 CubeMX，**只使用传入的 UART 句柄**：
+`Init` 不进 Ops；`Imu_ATK_On_Rx` 不进 Ops；时钟/GPIO/DMA/NVIC 归 CubeMX，**只使用传入的 UART 句柄**：
 
 ```c
 /* imu.h */
-error_code_t Imu_Init(IMU *self);              /* 基类独立 Init：清 ops 与 offset_deg */
-error_code_t Imu_GetAngle(IMU *self, ImuAngle_t *angle);
-error_code_t Imu_SetAngle(IMU *self, const ImuAngle_t *angle);
+error_code_m Imu_Init(Imu_t *self);              /* 基类独立 Init：清 ops 与 offset_deg */
+error_code_m Imu_Get_Angle(Imu_t *self, ImuAngle_t *angle);
+error_code_m Imu_Set_Angle(Imu_t *self, const ImuAngle_t *angle);
 
 /* imu_atk.c */
-error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
+error_code_m Imu_ATK_Init(Imu_ATK_t *self, hal_uart_handle_t *uart)
 {
     if ((self == NULL) || (uart == NULL)) return ERR_PARAM;
     if (Imu_Init(&self->base) != ERR_NONE) return ERR_FAIL;
@@ -248,19 +248,19 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
 }
 ```
 
-`board_init.c` 创建 static 实例、注入 CubeMX 句柄并调 `Imu_ATK_Init(&s_imu, huart)`，检查返回 `ERR_NONE` 后向上转型赋给 `IMU *g_imu`；`board_callback.c` 的 UART 空闲回调调用 `Imu_ATK_OnRx(atk, atk->dma_buf, len)` 后重挂 DMA（尚未实现）。
+`board_init.c` 创建 static 实例、注入 CubeMX 句柄并调 `Imu_ATK_Init(&s_imu, huart)`，检查返回 `ERR_NONE` 后向上转型赋给 `Imu_t *g_imu`；`board_callback.c` 的 UART 空闲回调调用 `Imu_ATK_On_Rx(atk, atk->dma_buf, len)` 后重挂 DMA（尚未实现）。
 
 ## 8. 边界
 
 | 情况 | 结果 |
 |---|---|
-| 上电还没收到姿态帧 | `new_frame_pending=false`、`raw_valid=false`，GetAngle/SetAngle 返回 `ERR_NO_DATA` |
+| 上电还没收到姿态帧 | `new_frame_pending=false`、`raw_valid=false`，Get_Angle/Set_Angle 返回 `ERR_NO_DATA` |
 | 一窗口多帧 | 循环拆完，都写同一个 `write_idx` 槽，保留最后一帧 |
 | 残帧 / 校验错 / 非姿态帧 | 不写缓冲、不置位，滑动重同步 |
 | 任务读得比数据快 | pending 为假，不交换不读槽，沿用 `raw_deg` |
 | 数据到得比任务读快 | `write_idx` 槽保留最新完整帧，中间帧允许覆盖 |
 | 新帧解码失败（理论不会，ISR 已校验） | 保留旧 `raw_deg`；从未成功过仍 `ERR_NO_DATA` |
-| 多个任务同时读/校准 | 交换在临界区，但 `offset_deg`/`raw_deg` 读改写没有跨任务保护 → **只允许单一任务上下文调用 `GetAngle`/`SetAngle`** |
+| 多个任务同时读/校准 | 交换在临界区，但 `offset_deg`/`raw_deg` 读改写没有跨任务保护 → **只允许单一任务上下文调用 `Get_Angle`/`Set_Angle`** |
 
 ## 9. 与上一版实现的差异（已删除/改名）
 
@@ -270,6 +270,6 @@ error_code_t Imu_ATK_Init(Imu_ATK *self, hal_uart_handle_t *uart)
 | `ImuAtkFrame_t` 带 `valid`、`len` 字段 | 删掉 `valid`/`len`；是否新帧只看 `new_frame_pending`，帧长固定 11 |
 | 中断里做 int16 拼装和角度换算 | 中断只拆帧/校验/存原始帧；换算在 `imu_atk_read_raw` |
 | 无解析结果备份，每次从槽重读 | 解析成功后备份到 `raw_deg`/`raw_valid`，读比写快沿用缓存 |
-| 函数名 `Imu_ATK_Parse` | 改名 `Imu_ATK_OnRx`（职责是收帧，不是完整解析） |
-| 返回 `bool` | 对外接口返回 `error_code_t`（`ERR_NONE`/`ERR_PARAM`/`ERR_FAIL`/`ERR_NO_DATA`） |
+| 函数名 `Imu_ATK_Parse` | 改名 `Imu_ATK_On_Rx`（职责是收帧，不是完整解析） |
+| 返回 `bool` | 对外接口返回 `error_code_m`（`ERR_NONE`/`ERR_PARAM`/`ERR_FAIL`/`ERR_NO_DATA`） |
 | `IMU_ATK_RAD_PER_COUNT` | 改名 `IMU_ATK_DEG_PER_COUNT`（值仍是 `180/32768`） |

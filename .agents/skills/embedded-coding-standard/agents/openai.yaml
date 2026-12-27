@@ -1,0 +1,4 @@
+interface:
+  display_name: "嵌入式 C 代码规范"
+  short_description: "按注释规范与 C 编码风格整理自有 C 代码"
+  default_prompt: "按 references/c-style.md 和 references/comment-style.md 整理指定模块，不改变运行行为。"

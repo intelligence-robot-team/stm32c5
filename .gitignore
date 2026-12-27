@@ -40,6 +40,24 @@
 !/.vscode/launch.json
 !/.vscode/tasks.json
 
+# .agents：只放行本工程自有的编码规范 skill
+#   mcu-* 系列是 EmberProbe 插件自带的 skill，保持忽略
+!/.agents/
+/.agents/*
+!/.agents/skills/
+/.agents/skills/*
+!/.agents/skills/embedded-coding-standard/
+
+# docs：Doxygen 生成物目录
+#   配置（Doxyfile / build.ps1）入库在 项目文档/Doxygen文档生成/，已被上面的
+#   !/项目文档/ 放行，这里不需要重复规则。
+#   docs/doxygen/ 下只有 html/（289 页 + 722 张图，约 10 MB）和警告日志，
+#   都是纯生成物，本地跑一次 build.ps1 即可重建，一律不入库。
+!/docs/
+/docs/*
+!/docs/doxygen/
+/docs/doxygen/*
+
 # ---------- 3. 放行：工程目录（先整体放行，再逐个挑子项） ----------
 !/Robot_Chassis_Arm_cmake/
 /Robot_Chassis_Arm_cmake/*
@@ -87,5 +105,3 @@
 /Robot_Chassis_Arm_cmake/stm32c5xx_dfp/CMakeLists.txt
 /Robot_Chassis_Arm_cmake/stm32c5xx_drivers/CMakeLists.txt
 /Robot_Chassis_Arm_cmake/utilities/syscalls/CMakeLists.txt
-
-

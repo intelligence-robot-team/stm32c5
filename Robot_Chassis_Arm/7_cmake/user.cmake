@@ -14,6 +14,7 @@ set(USER_SOURCES
     ${USER_ROOT}/1_app/tasks/command_task.c
     # service
     ${USER_ROOT}/2_service/motion/motion.c
+    ${USER_ROOT}/2_service/motion/motion_traj.c
     ${USER_ROOT}/2_service/chassis/chassis_control.c
     ${USER_ROOT}/2_service/chassis/chassis_odometry.c
     ${USER_ROOT}/2_service/time/time_service.c

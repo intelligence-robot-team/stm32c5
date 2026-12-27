@@ -59,11 +59,7 @@ Robot_Chassis_Arm_cmake/generated/*/*
 # cmake/... 1 层
 Robot_Chassis_Arm_cmake/cmake/*
 
-# 工程根生成文件
-Robot_Chassis_Arm_cmake/main.c
-Robot_Chassis_Arm_cmake/main.h
-Robot_Chassis_Arm_cmake/CMakeLists.txt
-Robot_Chassis_Arm_cmake/CMakePresets.json
+
 
 # ---------- RTE 板级文件（startup / system / 链接脚本 / RTE_Components.h） ----------
 Robot_Chassis_Arm_cmake/user_modifiable/*
