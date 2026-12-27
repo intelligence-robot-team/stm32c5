@@ -3,7 +3,8 @@
  * @brief   运动控制服务参数：PID 增益、输出限幅、到位容差与 MoveToPose 参考轨迹参数。
  *
  * 单位约定：
- *   角度环：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   HEADING_SPEED 角度环：输入误差 deg，输出角速度 deg/s（下发前转 rad/s）
+ *   MOVE_TO_POSE 参考轨迹：位置 mm、速度 mm/s、加速度 mm/s²；角度 deg、角速度 deg/s
  *   X/Y 位置控制不使用 PID：MOVE_TO_POSE 由梯形参考轨迹前馈 +
  *   参考跟踪反馈（MOTION_TRAJ_*）完成，见文件末尾。
  * TODO: 以下增益与限幅均为初始占位值，需台架整定。

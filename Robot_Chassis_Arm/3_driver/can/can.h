@@ -42,8 +42,6 @@ typedef struct {
 	uint8_t data[CAN_DATA_MAX]; /*!< 数据域，未使用的尾部字节保持 0。 */
 } CanFrame_t;
 
-typedef struct Can_t Can_t;
-
 /*!
  * @brief 订阅槽位的接收缓冲模式。
  */
@@ -97,10 +95,10 @@ typedef struct {
 /*!
  * @brief CAN 设备抽象对象，保存 HAL 句柄与所有订阅槽位。
  */
-struct Can_t {
+typedef struct {
 	hal_fdcan_handle_t *hfdcan; /*!< BSP 注入的 HAL FDCAN 句柄，Can_Init 成功前为空。 */
 	CanRxSlot_t rx[CAN_RX_SLOT_MAX]; /*!< 订阅槽位表，下标即 Can_Read 使用的槽位号。 */
-};
+} Can_t;
 
 /*================================================= 对外函数声明 =================================================*/
 /*!

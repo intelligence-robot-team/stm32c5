@@ -57,28 +57,25 @@ typedef struct {
 	UBaseType_t fail;  /*!< 投递失败数 */
 } PubSubResult_t;
 
-typedef struct PubSubTopic PubSubTopic_t;
-typedef struct PubSubSubscriber PubSubSubscriber_t;
-
 /*!
  * @brief 订阅者对象：持有独立的静态队列与投递策略。
  */
-struct PubSubSubscriber {
+typedef struct {
 	QueueHandle_t queue;      /*!< 订阅后非 NULL，也用作“已订阅”标志 */
 	StaticQueue_t queue_ctrl; /*!< 静态队列控制块 */
 	PubSubPolicy_m policy;    /*!< 投递策略：FIFO 或 LATEST */
-};
+} PubSubSubscriber_t;
 
 /*!
  * @brief 主题对象：保存消息长度、订阅者表与发布锁。
  */
-struct PubSubTopic {
+typedef struct {
 	size_t msg_size;                                  /*!< 单条消息字节数 */
 	PubSubSubscriber_t *subs[PUBSUB_MAX_SUBSCRIBERS]; /*!< 订阅者指针表 */
 	UBaseType_t sub_count;                            /*!< 已登记的订阅者数量 */
 	SemaphoreHandle_t lock;                           /*!< 发布锁，NULL 表示未初始化 */
 	StaticSemaphore_t lock_ctrl;                      /*!< 静态互斥量控制块 */
-};
+} PubSubTopic_t;
 
 /*================================================= 对外函数声明 =================================================*/
 /*!
@@ -118,6 +115,14 @@ PubSubStatus_m PubSub_Subscribe(PubSubTopic_t *topic, PubSubSubscriber_t *sub,
  */
 PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait,
                               PubSubResult_t *res);
+
+/*!
+ * @brief 注销 Topic：释放发布锁并清空全部订阅关系（Subscriber 的 queue 置 NULL）。
+ *        仅用于初始化失败回滚或仿真复位；调用前须确认没有任务正在使用该 Topic。
+ * @param topic 主题对象；为空返回 PUBSUB_ERR_ARG。
+ * @return PUBSUB_OK 成功；PUBSUB_ERR_ARG 参数非法。
+ */
+PubSubStatus_m PubSub_Topic_Deinit(PubSubTopic_t *topic);
 
 /*!
  * @brief 从指定 Subscriber 的队列接收一条消息。

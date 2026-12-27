@@ -1,7 +1,9 @@
 # CAN 驱动抽象（当前实现，2026-12-21）
 
-> 对应代码：`Robot_Chassis_Arm/3_device/can/can.h/.c`；槽位的读写逻辑在 `Robot_Chassis_Arm/5_common/general/buffer/`（见 [通用缓冲区.md](通用缓冲区.md)）。
-> 状态：已实现并经交叉编译、链接通过；Motor_CAN_t 与两个 ZDT 子类已改为调用本模块（发送用 `Can_Write`、读取用 `Can_Read`）；CLI 服务与 BSP 仍待实现。
+> 对应代码：`Robot_Chassis_Arm/3_driver/can/can.h/.c`；槽位的读写逻辑在 `Robot_Chassis_Arm/5_common/general/buffer/`（见 [通用缓冲区.md](通用缓冲区.md)）。
+> 状态：已实现并经交叉编译、链接通过；`Motor_CAN_t`、两个 ZDT 子类、`HostLinkCAN_t` 与 BSP 已调用本模块（发送用 `Can_Write`、读取用 `Can_Read`）。CLI 服务未建。
+> 2026-12-25：CAN 已迁入独立 DRIVER 层 `3_driver/can/`；`HostLinkCAN_t` 子类同样通过 `Can_Subscribe` 分配槽位，并用 `Can_Read`/`Can_Write` 实现 `HostLink_t` 的 `Read`/`Write`。
+> 2026-12-25：`4_bsp/board_init.c` 已初始化 `g_board_host_can`（FDCAN1）和 `g_board_motor_can`（FDCAN2）；`board_callback.c` 的 FDCAN RX 回调已按 handle 分发并调用 `Can_Push_Rx_Frame`。FDCAN1/FDCAN2 均已在 CubeMX 开 RX FIFO0 中断与 NVIC。
 
 ## 1. 定位
 
@@ -51,7 +53,7 @@ struct Can
 ### 接收链路
 
 ```text
-HAL RX 中断 → HAL_FDCAN_RxFifo0Callback（BSP，待实现）
+HAL RX 中断 → HAL_FDCAN_RxFifo0Callback（BSP，board_callback.c）
   → 读 FIFO 得到 header + data（HAL_FDCAN_GetReceivedMessage）
   → Can_Push_Rx_Frame(&g_can2, id, extended, data, len)   ← 中断内直接拷贝
   → 按槽位过滤/模式写入 single、double 或 ring 缓冲
@@ -67,8 +69,13 @@ HAL RX 中断 → HAL_FDCAN_RxFifo0Callback（BSP，待实现）
 1. `Motor_CAN_t`：不再有 `hal_fdcan_handle_t *bus`、不再直接调 HAL。结构为 `Motor_t base; Can_t *can; uint8_t rx_slot; uint8_t node_id;`；`Motor_CAN_Init(self, can, node_id)` 调 `Motor_Init` + `Can_Subscribe(can, node<<8, 0x0000FFFF, 1, 7, CAN_RX_MODE_SINGLE, &rx_slot)`，**不调用 `Can_Init`**。`Motor_CAN_SendFrame` 已删除。
 2. Emm/X 两个子类：`Init(self, Can_t *can, node_id, config)` 调 `Motor_CAN_Init(&self->base, can, node_id)` 后保存 config、绑定 `self->base.base.ops`；`Set_Speed`/`Request_Position` 自己组 `CanFrame_t` 后直接调 `Can_Write(self->base.can, &frame)`；`Read_Position`/`Read_Delta` 共用 `*_take_position` 调 `Can_Read(self->base.can, self->base.rx_slot, &frame)`，用 `*_decode_raw_code(const CanFrame_t *)` 校验 `len==7`、`0x36`、符号、`0x6B` 并转成 32 位补码 `raw_code`，再由各自叶子里的 `static emm_update_position_code()` / `static x_update_position_code()` 做模 2^32 差分和 int64 连续累计（分别使用 Emm 65536、X 3600 count/rev，不对外暴露）。`MotorOps_t` 现为 4 项。原来的 `rx_frame[7]`、`rx_frame_new`、`node_id`、`OnRxFrame` 都已删除。`container_of` 仍是 `base.base`（`Motor_t` 仍是 `Motor_CAN_t` 第一个成员）。
 
-仍待实现：
+已落地（2026-12-25）：
 
-3. CLI 服务（`2_service/cli/` 待建）持有 `Can_t *can = &g_can1` 和自己的槽位号，在 `g_can1` 上 `Can_Subscribe` / `Can_Read` / `Can_Write`；与电机 `g_can2` 槽位互不相干。
-4. BSP：创建 `static Can g_can1, g_can2`，分别 `Can_Init(&g_can1, mx_fdcan1_gethandle())` / `Can_Init(&g_can2, mx_fdcan2_gethandle())`；电机调用 `Motor_StepperZDT_*_Init(..., &g_can2, node_id, &cfg)`；HAL RX 回调里按 handle 找到对应 `Can` 并调用 `Can_Push_Rx_Frame`。FDCAN1 当前 CubeMX 未开 RX 中断/NVIC，如要用 CLI 链路需先在 CubeMX 配置。
-5. [代码架构.md](代码架构.md)、[面向对象架构.md](面向对象架构.md) 中旧的 `Motor_CAN_t` 的 `bus`、叶子 `OnRxFrame`/单槽、BSP 按节点找叶子等描述仍待重写；最新电机结构见 [电机设计_当前实现.md](电机设计_当前实现.md)。
+3. **BSP**：`g_board_host_can`/`g_board_motor_can` 由 `Board_Init()` 分别用 `mx_fdcan1_gethandle()`/`mx_fdcan2_gethandle()` 调 `Can_Init`；FDCAN1 订阅 0x100/8 字节/环形槽，FDCAN2 由四个 Emm 电机订阅。`board_callback.c` 按 handle 分发，FDCAN1 另唤醒 `command_task`。
+4. **仍待**：通用 CLI 服务未建；上位机 CAN FD 协议仍未定。
+5. 旧的 `Motor_CAN_t bus`、叶子 `OnRxFrame`/单槽等历史描述见 [代码架构.md](代码架构.md) 顶部说明；最新结构见 [电机设计_当前实现.md](电机设计_当前实现.md)。
+
+## 5. 层的归属
+
+- `can.c/.h` 属于 `3_driver/can/`（DRIVER 层）：只做 FDCAN 帧收发、订阅槽位与缓冲，只依赖 HAL 与 `5_common`，不依赖 device。
+- `HostLinkCAN_t`（`3_device/host_link/`）是链路设备子类：它持有 `Can_t *` 和槽位号，把基类的 `Read`/`Write` Ops 转发到 `Can_Read`/`Can_Write`；BSP 先 `Can_Init`、`Can_Subscribe`，再调 `HostLink_CAN_Init`。

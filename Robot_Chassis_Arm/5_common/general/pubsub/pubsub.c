@@ -33,6 +33,41 @@ PubSubStatus_m PubSub_Topic_Init(PubSubTopic_t *topic, size_t msg_size) {
 }
 
 /*!
+ * @brief 释放发布锁并清空全部订阅关系；仅用于初始化回滚或仿真复位。
+ */
+PubSubStatus_m PubSub_Topic_Deinit(PubSubTopic_t *topic) {
+	UBaseType_t i;
+
+	/* 1：检查输入参数 */
+	if (topic == NULL) {
+		return PUBSUB_ERR_ARG;
+	}
+
+	/* 2：逐个删除订阅者队列并复位其策略 */
+	for (i = 0U; i < topic->sub_count; i++) {
+		PubSubSubscriber_t *sub = topic->subs[i];
+
+		if (sub != NULL) {
+			if (sub->queue != NULL) {
+				vQueueDelete(sub->queue);
+				sub->queue = NULL;
+			}
+			sub->policy = PUBSUB_FIFO;
+		}
+		topic->subs[i] = NULL;
+	}
+
+	/* 3：删除发布锁并清空 Topic 元信息 */
+	if (topic->lock != NULL) {
+		vSemaphoreDelete(topic->lock);
+		topic->lock = NULL;
+	}
+	topic->sub_count = 0U;
+	topic->msg_size = 0U;
+	return PUBSUB_OK;
+}
+
+/*!
  * @brief 校验参数、策略、重复订阅、订阅表容量与缓冲区大小后，创建静态队列并登记到 Topic。
  */
 PubSubStatus_m PubSub_Subscribe(PubSubTopic_t *topic, PubSubSubscriber_t *sub,

@@ -1,45 +1,36 @@
 /*!
  * @file    topics.h
- * @brief   项目级 Topic 初始化与统一控制命令的发布/接收接口。
+ * @brief   项目级 Topic 声明与定义（只放 Topic 对象，不含 .c）。
  *
- * Topic / Subscriber 存储由 topics.c 私有管理，其他模块不直接访问。
+ * Topic 只保存消息大小、订阅者列表与发布锁。Topic 的初始化由发布它的任务
+ * 在 Init 中完成；Subscriber 由使用它的任务自行 include 本头文件后创建对象，
+ * 并调用 PubSub_Subscribe() 注册。调用方直接对对象地址调用通用
+ * PubSub_Publish() / PubSub_Receive()。
  */
 
 #ifndef TOPICS_H
 #define TOPICS_H
 
 #include "pubsub.h"
-#include "motion_cmd.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
-/*================================================= 对外函数声明 =================================================*/
-/*!
- * @brief 初始化全部 Topic 与 Subscriber；须在创建任务前调用。
- *        仿真复位时可在确认没有任务使用这些 Topic 后重新调用。
- * @return PUBSUB_OK 表示成功；否则返回 PubSub 模块的错误状态。
- */
-PubSubStatus_m Topics_Init(void);
+/*================================================= 宏定义 =================================================*/
+/* 多个编译单元都会 include 本头文件：用 weak / selectany 保证链接器只保留一份
+ * 对象实例，调用方无需额外写 extern 声明。 */
+#if defined(_MSC_VER)
+#define TOPICS_VAR __declspec(selectany)
+#else
+#define TOPICS_VAR __attribute__((weak))
+#endif
 
-/*!
- * @brief 发布一条统一控制命令（仅 command_task 调用）。
- * @param cmd 待发布的命令。
- * @param lock_wait 等待 Topic 发布锁的 tick 数；广播本身零等待。
- * @param res 发布结果明细（总订阅数/成功数/失败数）；传 NULL 表示不关心。
- * @return PUBSUB_OK 表示成功；否则返回 PubSub_Publish 的错误状态。
- */
-PubSubStatus_m Topics_Publish_Motion_Cmd(const MotionCmd_t *cmd, TickType_t lock_wait,
-                                         PubSubResult_t *res);
-
-/*!
- * @brief 接收一条统一控制命令（仅 control_task 调用）。
- * @param out_cmd 输出接收到的命令。
- * @param wait 等待 tick 数；wait=0 时无消息立即返回 PUBSUB_TIMEOUT。
- * @return PUBSUB_OK 表示成功；否则返回 PubSub_Receive 的错误状态。
- */
-PubSubStatus_m Topics_Receive_Motion_Cmd(MotionCmd_t *out_cmd, TickType_t wait);
+/*================================================= 内部静态变量 =================================================*/
+TOPICS_VAR PubSubTopic_t g_motion_topic = {
+    0}; /*!< MotionCmd_t：统一控制命令，command_task → control_task（LATEST ×1）。 */
+TOPICS_VAR PubSubTopic_t g_feedback_topic = {
+    0}; /*!< MecanumPose_t：位姿反馈，control_task → command_task（LATEST ×1）。 */
 
 #ifdef __cplusplus
 }

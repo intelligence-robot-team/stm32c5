@@ -28,7 +28,4 @@
 /* command_task 发布统一控制命令时等待 Topic 发布锁的上限（广播本身零等待） */
 #define APP_PUBLISH_LOCK_WAIT_MS (5U) /*!< 发布锁等待上限，单位 ms。 */
 
-/* 上位机遥控源 FIFO 队列长度（预留；command_task 当前从环形缓冲区读取） */
-#define APP_REMOTE_RX_QUEUE_LEN (8U) /*!< 遥控源 FIFO 队列长度。 */
-
 #endif /* APP_CONFIG_H */

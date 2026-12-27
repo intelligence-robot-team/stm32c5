@@ -3,15 +3,15 @@
  * @brief   运动控制服务实现：位姿闭环（梯形参考轨迹前馈 + 参考跟踪反馈）、
  *          航向+前向速度、世界系速度三种模式。
  *
- * MOVE_TO_POSE：规划时从里程计当前位姿出发，由 motion_traj 生成确定性梯形参考轨迹；
- * 每个周期先推进参考轨迹（前馈速度 + 速度环滞后补偿），再用“参考位姿 − 里程计位姿”的
- * 小增益反馈做修正，合成世界系速度后按当前航向旋转为车体系速度。
+ * MOVE_TO_POSE：Motion_Set_Mode() 只保存目标，不做规划；下一次 Motion_Calc() 传入的
+ * 本拍位姿作为规划起点，由 motion_traj 生成确定性梯形参考轨迹。每个周期先推进参考轨迹
+ * （前馈速度 + 速度环滞后补偿），再用“参考位姿 − 里程计位姿”的小增益反馈做修正，
+ * 合成世界系速度后按当前航向旋转为车体系速度。
  */
 
 #include "motion.h"
 #include "motion_config.h"
 #include "motion_traj.h"
-#include "chassis_odometry.h"
 #include "pid.h"
 #include "math_utils.h"
 #include <math.h>
@@ -32,15 +32,33 @@ typedef struct {
 	float target_vy;                  /*!< HEADING_SPEED 车体左向速度 mm/s。 */
 	float target_yaw;                 /*!< HEADING_SPEED 目标角度 deg。 */
 	MecanumVelocity_t world_velocity; /*!< WORLD_VELOCITY 目标。 */
-	PidController_t pid_yaw; /*!< 角度环（HEADING_SPEED 使用）。 */
-	MotionTraj_t traj;       /*!< MOVE_TO_POSE 参考轨迹。 */
-	bool initialized;        /*!< 是否已完成 Init。 */
+	PidController_t pid_yaw;          /*!< 角度环（HEADING_SPEED 使用）。 */
+	MotionTraj_t traj;                /*!< MOVE_TO_POSE 参考轨迹。 */
+	bool traj_planned;                /*!< MOVE_TO_POSE 轨迹是否已按本拍位姿规划。 */
+	bool initialized;                 /*!< 是否已完成 Init。 */
 } MotionState_t;
 
 /*================================================= 内部静态变量 =================================================*/
 static MotionState_t s_motion; /*!< 运动控制服务唯一的运行状态实例。 */
 
 /*================================================= 静态内部函数 =================================================*/
+/*!
+ * @brief 复位模式、目标、直通速度与参考轨迹（不动 PID 增益）。
+ */
+static void motion_reset_state(void) {
+	/* 1：切 IDLE 并清空全部目标 */
+	s_motion.mode = MOTION_MODE_IDLE;
+	s_motion.target_pose = (MecanumPose_t){0.0f, 0.0f, 0.0f};
+	s_motion.target_vx = 0.0f;
+	s_motion.target_vy = 0.0f;
+	s_motion.target_yaw = 0.0f;
+	s_motion.world_velocity = (MecanumVelocity_t){0.0f, 0.0f, 0.0f};
+
+	/* 2：复位参考轨迹并标记未规划 */
+	memset(&s_motion.traj, 0, sizeof(s_motion.traj));
+	s_motion.traj_planned = false;
+}
+
 /*!
  * @brief 把世界系速度按当前航向旋转成车体系速度，并把线速度矢量限幅到最大模长。
  */
@@ -98,7 +116,7 @@ static error_code_m motion_move_to_pose_step(const MecanumPose_t *pose, float dt
 	float wz_corr;
 	float wz_deg_s;
 
-	/* 1：到位判定：参考轨迹已规划完，且里程计实际位姿进入到位容差，则输出零速度并置 IDLE */
+	/* 1：到位判定：参考轨迹已规划完，且实际位姿进入到位容差，则输出零速度并置 IDLE */
 	if (MotionTraj_Is_Done(tr) && (fabsf(ex_target) <= MOTION_POS_TOLERANCE_MM) &&
 	    (fabsf(ey_target) <= MOTION_POS_TOLERANCE_MM) &&
 	    (fabsf(eyaw_target) <= MOTION_YAW_TOLERANCE_DEG)) {
@@ -143,44 +161,43 @@ static error_code_m motion_move_to_pose_step(const MecanumPose_t *pose, float dt
 
 	/* 5：世界系速度按当前航向旋转为车体系速度后输出 */
 	motion_world_to_body(vx_world, vy_world, pose->yaw_deg, &vx_body, &vy_body);
-	out->vx_mm_s = vx_body;
-	out->vy_mm_s = vy_body;
-	out->wz_rad_s = wz_deg_s * MOTION_DEG2RAD;
+	motion_output_set(out, vx_body, vy_body, wz_deg_s * MOTION_DEG2RAD);
 	return ERR_NONE;
 }
 
 /*!
- * @brief 计算本周期车体系速度输出（不写电机）；IDLE 时输出零速度。
+ * @brief 按当前模式计算本拍车体系速度（不读里程计、不写电机）。
  */
-static error_code_m motion_compute_output(float dt_s, MecanumVelocity_t *out) {
+static error_code_m motion_compute_output(const MecanumPose_t *pose, float dt_s,
+                                          MecanumVelocity_t *out) {
 	error_code_m err;
-	MecanumPose_t pose;
 
 	/* 1：检查周期、输出指针与初始化状态 */
-	if (!(dt_s > 0.0f) || (out == NULL)) {
+	if ((pose == NULL) || !(dt_s > 0.0f) || (out == NULL)) {
 		return ERR_PARAM;
 	}
 	if (!s_motion.initialized) {
 		return ERR_STATE;
 	}
 
-	/* 2：统一先取当前世界系位姿（模式 3 只需航向，其他模式需要完整位姿） */
-	err = ChassisOdometry_Get_Pose(&pose);
-	if (err != ERR_NONE) {
-		return err;
-	}
+	/* 2：先清零输出，再按当前模式计算 */
+	motion_output_set(out, 0.0f, 0.0f, 0.0f);
 
-	/* 3：按当前模式计算车体系速度 */
 	switch (s_motion.mode) {
 	case MOTION_MODE_IDLE:
-		motion_output_set(out, 0.0f, 0.0f, 0.0f);
 		return ERR_NONE;
 
 	case MOTION_MODE_MOVE_TO_POSE:
-		return motion_move_to_pose_step(&pose, dt_s, out);
+		/* 首次计算时用本拍位姿作为规划起点（Set_Mode 只设目标，不读位姿） */
+		if (!s_motion.traj_planned) {
+			MotionTraj_Plan(&s_motion.traj, pose, &s_motion.target_pose);
+			s_motion.traj_planned = true;
+		}
+		err = motion_move_to_pose_step(pose, dt_s, out);
+		return err;
 
 	case MOTION_MODE_HEADING_SPEED: {
-		float eyaw = Math_Wrap_Deg180(s_motion.target_yaw - pose.yaw_deg);
+		float eyaw = Math_Wrap_Deg180(s_motion.target_yaw - pose->yaw_deg);
 		float wz_deg_s = Pid_Update_Position(&s_motion.pid_yaw, eyaw, dt_s);
 
 		/* 车体 vx/vy 平移（可前进/后退/横移/斜向），yaw 闭环转到并保持目标角度 */
@@ -197,12 +214,13 @@ static error_code_m motion_compute_output(float dt_s, MecanumVelocity_t *out) {
 
 		/* 世界系速度按当前航向旋转到车体系后输出，角速度按上限钳位 */
 		motion_world_to_body(s_motion.world_velocity.vx_mm_s, s_motion.world_velocity.vy_mm_s,
-		                     pose.yaw_deg, &vx_body, &vy_body);
+		                     pose->yaw_deg, &vx_body, &vy_body);
 		motion_output_set(out, vx_body, vy_body, wz);
 		return ERR_NONE;
 	}
 
 	default:
+		s_motion.mode = MOTION_MODE_IDLE;
 		return ERR_STATE;
 	}
 }
@@ -218,139 +236,106 @@ error_code_m Motion_Init(void) {
 	err = Pid_Init(&s_motion.pid_yaw, MOTION_PID_YAW_KP, MOTION_PID_YAW_KI, MOTION_PID_YAW_KD,
 	               -MOTION_MAX_ANGULAR_DEG_S, MOTION_MAX_ANGULAR_DEG_S);
 	if (err != ERR_NONE) {
+		s_motion.initialized = false;
 		return err;
 	}
 
-	/* 2：复位模式、目标与参考轨迹，标记初始化完成 */
-	s_motion.mode = MOTION_MODE_IDLE;
-	s_motion.target_pose = (MecanumPose_t){0.0f, 0.0f, 0.0f};
-	s_motion.target_vx = 0.0f;
-	s_motion.target_vy = 0.0f;
-	s_motion.target_yaw = 0.0f;
-	s_motion.world_velocity = (MecanumVelocity_t){0.0f, 0.0f, 0.0f};
-	memset(&s_motion.traj, 0, sizeof(s_motion.traj));
+	/* 2：标记初始化完成并复位运行状态 */
 	s_motion.initialized = true;
+	motion_reset_state();
 	return ERR_NONE;
 }
 
 /*!
- * @brief 读取当前里程计位姿，保存目标并规划梯形参考轨迹，切入 MOVE_TO_POSE 模式。
+ * @brief 设置运动模式与目标；参数非法时不改动当前状态。
  */
-error_code_m Motion_Move_To_Pose(const MecanumPose_t *target_pose) {
-	error_code_m err;
-	MecanumPose_t current;
-
-	/* 1：检查输入指针与初始化状态 */
-	if (target_pose == NULL) {
+error_code_m Motion_Set_Mode(const MotionSetpoint_t *setpoint) {
+	/* 1：检查参数指针与初始化状态 */
+	if (setpoint == NULL) {
 		return ERR_PARAM;
 	}
 	if (!s_motion.initialized) {
 		return ERR_STATE;
 	}
 
-	/* 2：读取当前世界系位姿作为规划起点 */
-	err = ChassisOdometry_Get_Pose(&current);
-	if (err != ERR_NONE) {
-		return err;
+	/* 2：按模式设置目标；非 IDLE 切换前先复位上一模式的状态 */
+	switch (setpoint->mode) {
+	case MOTION_MODE_IDLE:
+		motion_reset_state();
+		return ERR_NONE;
+
+	case MOTION_MODE_MOVE_TO_POSE:
+		/* 目标位姿先取出并归一，避免复位后丢失入参 */
+		{
+			float x_mm = setpoint->u.pose.x_mm;
+			float y_mm = setpoint->u.pose.y_mm;
+			float yaw_deg = Math_Wrap_Deg180(setpoint->u.pose.yaw_deg);
+
+			motion_reset_state();
+			s_motion.target_pose.x_mm = x_mm;
+			s_motion.target_pose.y_mm = y_mm;
+			s_motion.target_pose.yaw_deg = yaw_deg;
+			s_motion.mode = MOTION_MODE_MOVE_TO_POSE;
+		}
+		return ERR_NONE;
+
+	case MOTION_MODE_HEADING_SPEED: {
+		float vx_mm_s = setpoint->u.heading.vx_mm_s;
+		float vy_mm_s = setpoint->u.heading.vy_mm_s;
+		float heading_deg = setpoint->u.heading.heading_deg;
+		float speed;
+
+		/* NaN 与自身不相等，任一参数为 NaN 即非法 */
+		if ((vx_mm_s != vx_mm_s) || (vy_mm_s != vy_mm_s) || (heading_deg != heading_deg)) {
+			return ERR_PARAM;
+		}
+
+		/* 车体平移速度矢量按最大模长限幅，方向保持不变（斜向不超速） */
+		speed = sqrtf(vx_mm_s * vx_mm_s + vy_mm_s * vy_mm_s);
+		if (speed > MOTION_MAX_LINEAR_MM_S) {
+			float scale = MOTION_MAX_LINEAR_MM_S / speed;
+
+			vx_mm_s *= scale;
+			vy_mm_s *= scale;
+		}
+
+		motion_reset_state();
+		s_motion.target_vx = vx_mm_s;
+		s_motion.target_vy = vy_mm_s;
+		s_motion.target_yaw = Math_Wrap_Deg180(heading_deg);
+		s_motion.mode = MOTION_MODE_HEADING_SPEED;
+		return ERR_NONE;
 	}
 
-	/* 3：保存目标（yaw 归一）、复位航向环、规划参考轨迹并切换模式 */
-	s_motion.target_pose.x_mm = target_pose->x_mm;
-	s_motion.target_pose.y_mm = target_pose->y_mm;
-	s_motion.target_pose.yaw_deg = Math_Wrap_Deg180(target_pose->yaw_deg);
-	Pid_Reset(&s_motion.pid_yaw);
-	MotionTraj_Plan(&s_motion.traj, &current, &s_motion.target_pose);
-	s_motion.mode = MOTION_MODE_MOVE_TO_POSE;
-	return ERR_NONE;
-}
+	case MOTION_MODE_WORLD_VELOCITY:
+		/* 目标速度先取出，避免复位后丢失入参 */
+		{
+			MecanumVelocity_t world_velocity = setpoint->u.world_velocity;
 
-/*!
- * @brief 检查 NaN 后把车体 vx/vy 按合速度限幅，保存目标角度并切入 HEADING_SPEED 模式。
- */
-error_code_m Motion_Set_Heading_Speed(float vx_mm_s, float vy_mm_s, float heading_deg) {
-	float speed;
+			motion_reset_state();
+			s_motion.world_velocity = world_velocity;
+			s_motion.mode = MOTION_MODE_WORLD_VELOCITY;
+		}
+		return ERR_NONE;
 
-	/* 1：检查参数非 NaN（NaN 与自身不相等）与初始化状态 */
-	if ((vx_mm_s != vx_mm_s) || (vy_mm_s != vy_mm_s) || (heading_deg != heading_deg)) {
+	default:
 		return ERR_PARAM;
 	}
-	if (!s_motion.initialized) {
-		return ERR_STATE;
-	}
-
-	/* 2：车体平移速度矢量按最大模长限幅，方向保持不变（斜向不超速） */
-	speed = sqrtf(vx_mm_s * vx_mm_s + vy_mm_s * vy_mm_s);
-	if (speed > MOTION_MAX_LINEAR_MM_S) {
-		float scale = MOTION_MAX_LINEAR_MM_S / speed;
-
-		vx_mm_s *= scale;
-		vy_mm_s *= scale;
-	}
-
-	/* 3：保存目标速度与目标航向，复位航向环并切换模式 */
-	s_motion.target_vx = vx_mm_s;
-	s_motion.target_vy = vy_mm_s;
-	s_motion.target_yaw = Math_Wrap_Deg180(heading_deg);
-	Pid_Reset(&s_motion.pid_yaw);
-	s_motion.mode = MOTION_MODE_HEADING_SPEED;
-	return ERR_NONE;
 }
 
 /*!
- * @brief 保存世界系目标速度并切入 WORLD_VELOCITY 模式。
+ * @brief 按当前模式计算本拍车体系速度；mode 非空时回填计算后的当前模式。
  */
-error_code_m Motion_Set_World_Velocity(const MecanumVelocity_t *world_velocity) {
-	/* 1：检查输入指针与初始化状态 */
-	if (world_velocity == NULL) {
-		return ERR_PARAM;
+error_code_m Motion_Calc(const MecanumPose_t *pose, float dt_s, MecanumVelocity_t *velocity,
+                         MotionMode_m *mode) {
+	error_code_m err = ERR_NONE;
+
+	/* 1：计算并输出 */
+	err = motion_compute_output(pose, dt_s, velocity);
+
+	/* 2：按需回填当前模式（即使返回错误也返回真实状态，便于调用者观测） */
+	if (mode != NULL) {
+		*mode = s_motion.mode;
 	}
-	if (!s_motion.initialized) {
-		return ERR_STATE;
-	}
-
-	/* 2：保存目标并切换模式 */
-	s_motion.world_velocity = *world_velocity;
-	s_motion.mode = MOTION_MODE_WORLD_VELOCITY;
-	return ERR_NONE;
-}
-
-/*!
- * @brief 切 IDLE，并在已初始化时复位 PID 与参考轨迹；不写电机。
- */
-void Motion_Reset(void) {
-	/* 1：切 IDLE */
-	s_motion.mode = MOTION_MODE_IDLE;
-
-	/* 2：已初始化时复位航向环与参考轨迹 */
-	if (s_motion.initialized) {
-		Pid_Reset(&s_motion.pid_yaw);
-		memset(&s_motion.traj, 0, sizeof(s_motion.traj));
-	}
-}
-
-/*!
- * @brief 判断当前是否为 IDLE 模式。
- */
-bool Motion_Is_Done(void) {
-	return s_motion.mode == MOTION_MODE_IDLE;
-}
-
-/*!
- * @brief 返回当前运动模式。
- */
-MotionMode_m Motion_Get_Mode(void) {
-	return s_motion.mode;
-}
-
-/*!
- * @brief 按当前模式计算本周期车体系速度，只输出不写电机。
- */
-error_code_m Motion_Update_Velocity(float dt_s, MecanumVelocity_t *out_velocity) {
-	/* 1：检查输出指针 */
-	if (out_velocity == NULL) {
-		return ERR_PARAM;
-	}
-
-	/* 2：计算并输出 */
-	return motion_compute_output(dt_s, out_velocity);
+	return err;
 }
