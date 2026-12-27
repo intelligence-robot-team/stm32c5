@@ -19,6 +19,12 @@ extern "C" {
  */
 error_code_m ControlTask_Init(void);
 
+/*!
+ * @brief 读取最近一拍电机速度下发的错误码；成功下发时为 ERR_NONE。
+ * @return 最近一次 ChassisControl_Set_Body_Velocity() 的结果，仿真遥测也会转发该错误。
+ */
+error_code_m ControlTask_Get_Last_Output_Error(void);
+
 #ifdef __cplusplus
 }
 #endif

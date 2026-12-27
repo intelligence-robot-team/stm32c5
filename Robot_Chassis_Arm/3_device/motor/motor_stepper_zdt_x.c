@@ -5,7 +5,7 @@
  * 串口自由协议帧：Addr | 功能码 | 数据 ... | 0x6B（多字节大端）。
  * CAN 封装：扩展帧 ID = (Addr << 8) | 包序号，数据域去掉首字节 Addr。
  * 速度帧 9 字节（CAN 数据 8 字节），单位为 0.1 RPM。
- * 发送时叶子直接组 CanFrame_t 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame_t，
+ * 发送时子类直接组 CanFrame_t 调 Can_Write；接收用 Can_Read 从自己的槽位取 CanFrame_t，
  * 本文件读时做 ZDT 的 0x36/符号/0x6B 校验，并完成连续计数与增量换算。
  */
 
@@ -177,7 +177,7 @@ static bool x_decode_raw_code(const CanFrame_t *frame, uint32_t *raw_code) {
 }
 
 /*!
- * @brief 读取本叶子的位置应答并更新连续位置/增量。
+ * @brief 读取本子类的位置应答并更新连续位置/增量。
  */
 static error_code_m x_take_position(Motor_t *motor) {
 	Motor_StepperZDT_X_t *self;

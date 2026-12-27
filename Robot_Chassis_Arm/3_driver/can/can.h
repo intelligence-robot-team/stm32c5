@@ -47,8 +47,8 @@ typedef struct {
  */
 typedef enum {
 	CAN_RX_MODE_DOUBLE = 0, /*!< 双缓冲：最多保留最新一帧未读。 */
-	CAN_RX_MODE_RING = 1, /*!< 环形缓冲：按到达顺序排队多帧，满后丢弃新帧。 */
-	CAN_RX_MODE_SINGLE = 2, /*!< 单缓冲：只保留最新一帧，由本模块直接维护。 */
+	CAN_RX_MODE_RING = 1,   /*!< 环形缓冲：按到达顺序排队多帧，满后丢弃新帧。 */
+	CAN_RX_MODE_SINGLE = 2, /*!< 单缓冲：只保留最新一帧，由驱动模块直接维护。 */
 } CanRxMode_m;
 
 /*!

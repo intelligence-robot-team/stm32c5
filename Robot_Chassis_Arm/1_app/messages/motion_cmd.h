@@ -2,7 +2,8 @@
  * @file    motion_cmd.h
  * @brief   统一控制命令消息：command_task 发布，control_task 消费（LATEST）。
  *
- * 生产者：command_task（经 HostLink_Read 读上位机帧，按协议直接解析并填充本结构体）。
+ * 本类型由 APP 内部使用，归属 1_app/messages/；COMMON 只输出自己的 HostProtocol_Command_t。
+ * 生产者：command_task（把 HostProtocol_Command_t 转换为本结构体后发布）。
  * 消费者：control_task（唯一负责最终电机速度输出的任务）。
  *
  * command_task 只在指令内容变化时发布；同一指令的周期心跳只刷新链路心跳，

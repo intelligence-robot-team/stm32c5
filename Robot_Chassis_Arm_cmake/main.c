@@ -18,7 +18,6 @@
 #include "main.h"
 #include "app_init.h"
 #include "board_init.h"
-#include "device_handles.h"
 
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
@@ -47,7 +46,7 @@ int main(void)
     {
       return (-1);
     }
-    if (App_Init(g_host_link) != ERR_NONE)
+    if (App_Init() != ERR_NONE)
     {
       return (-1);
     }

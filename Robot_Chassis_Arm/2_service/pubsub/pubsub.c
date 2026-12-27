@@ -1,6 +1,6 @@
 /*!
  * @file    pubsub.c
- * @brief   通用 FreeRTOS 发布订阅模块实现：静态队列 + Topic 发布锁的按值广播。
+ * @brief   基于 FreeRTOS 的通用发布订阅服务实现：静态队列 + Topic 发布锁的按值广播。
  */
 
 #include "pubsub.h"
@@ -131,38 +131,30 @@ PubSubStatus_m PubSub_Subscribe(PubSubTopic_t *topic, PubSubSubscriber_t *sub,
 /*!
  * @brief 取得发布锁后遍历订阅表，按各自策略零等待投递并统计结果，最后释放锁并汇总状态。
  */
-PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait,
-                              PubSubResult_t *res) {
-	PubSubResult_t local = {0U, 0U, 0U};
+PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait) {
 	UBaseType_t i;
+	UBaseType_t total;
+	UBaseType_t ok = 0U;
+	UBaseType_t fail = 0U;
 
-	/* 1：检查输入参数，失败时把全零结果回填给调用方 */
+	/* 1：检查输入参数 */
 	if ((topic == NULL) || (msg == NULL)) {
-		if (res != NULL) {
-			*res = local;
-		}
 		return PUBSUB_ERR_ARG;
 	}
 
 	/* 2：Topic 未初始化（没有发布锁）时拒绝发布 */
 	if (topic->lock == NULL) {
-		if (res != NULL) {
-			*res = local;
-		}
 		return PUBSUB_ERR_UNINIT;
 	}
 
 	/* 3：在 lock_wait 时间内取得发布锁，超时则返回锁错误 */
 	if (xSemaphoreTake(topic->lock, lock_wait) != pdTRUE) {
-		if (res != NULL) {
-			*res = local;
-		}
 		return PUBSUB_ERR_LOCK;
 	}
 
 	/* 4：遍历订阅表：LATEST 策略覆盖写入，FIFO 策略零等待入队，分别累计成功/失败数 */
-	local.total = topic->sub_count;
-	for (i = 0U; i < topic->sub_count; i++) {
+	total = topic->sub_count;
+	for (i = 0U; i < total; i++) {
 		PubSubSubscriber_t *sub = topic->subs[i];
 		BaseType_t sent;
 
@@ -173,26 +165,23 @@ PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t 
 		}
 
 		if (sent == pdPASS) {
-			local.ok++;
+			ok++;
 		} else {
-			local.fail++;
+			fail++;
 		}
 	}
 
 	/* 5：释放发布锁 */
 	(void)xSemaphoreGive(topic->lock);
 
-	/* 6：回填统计结果，并按订阅者总数、失败数、成功数汇总返回状态 */
-	if (res != NULL) {
-		*res = local;
-	}
-	if (local.total == 0U) {
+	/* 6：按订阅者总数、失败数、成功数汇总返回状态 */
+	if (total == 0U) {
 		return PUBSUB_NO_SUBS;
 	}
-	if (local.fail == 0U) {
+	if (fail == 0U) {
 		return PUBSUB_OK;
 	}
-	if (local.ok > 0U) {
+	if (ok > 0U) {
 		return PUBSUB_PARTIAL;
 	}
 	return PUBSUB_ALL_FAIL;
