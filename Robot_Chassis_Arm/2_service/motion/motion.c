@@ -57,6 +57,11 @@ static void motion_reset_state(void) {
 	/* 2：复位参考轨迹并标记未规划 */
 	memset(&s_motion.traj, 0, sizeof(s_motion.traj));
 	s_motion.traj_planned = false;
+
+	/* 3：已初始化时复位航向环历史，避免跨模式残留 */
+	if (s_motion.initialized) {
+		Pid_Reset(&s_motion.pid_yaw);
+	}
 }
 
 /*!

@@ -39,6 +39,7 @@ typedef struct {
 	Motor_t *motors[MECANUM_WHEEL_NUM]; /*!< 四个电机抽象接口，顺序 L0/L1/R0/R1。 */
 	Imu_t *imu;                         /*!< IMU 抽象接口，航向取 z_deg。 */
 	MecanumPose_t pose;                 /*!< 世界系位姿：x/y mm，yaw deg。 */
+	float pending_delta_rev[MECANUM_WHEEL_NUM]; /*!< 已读取但尚未成功积分的轮增量，rev。 */
 	bool need_delta_baseline;           /*!< Set_World_Pose 后丢弃下一拍轮子增量。 */
 	bool sample_pending; /*!< Request_Next 后，下一次 Get_Pose 允许刷新一次。 */
 	error_code_m last_update_err; /*!< 最近一次 Get_Pose 刷新时的读取结果。 */
@@ -69,7 +70,7 @@ static bool chassis_odometry_dir_sign_valid(void) {
 static error_code_m chassis_odometry_update_readings(void) {
 	error_code_m first_err = ERR_NONE;
 	error_code_m err;
-	float motor_delta_rev[MECANUM_WHEEL_NUM];
+	float motor_delta_rev;
 	ImuAngle_t imu_angle;
 	uint8_t i;
 
@@ -79,10 +80,13 @@ static error_code_m chassis_odometry_update_readings(void) {
 	}
 
 	/* 2：读四个电机本周期相对上次的位置增量（电机内部已做模 2^32 差分与 int64 累计），
+	 *    成功读到的增量先累积到 pending，避免后续 IMU/其他轮读取失败时丢拍；
 	 *    再读 IMU 三轴角度；记录第一个错误码 */
 	for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
-		err = Motor_Read_Encoder_Delta(s_odom.motors[i], &motor_delta_rev[i]);
-		if ((err != ERR_NONE) && (first_err == ERR_NONE)) {
+		err = Motor_Read_Encoder_Delta(s_odom.motors[i], &motor_delta_rev);
+		if (err == ERR_NONE) {
+			s_odom.pending_delta_rev[i] += motor_delta_rev;
+		} else if (first_err == ERR_NONE) {
 			first_err = err;
 		}
 	}
@@ -100,6 +104,9 @@ static error_code_m chassis_odometry_update_readings(void) {
 	/* 3：首次成功（Init 或 Set_World_Pose 之后）：世界航向直接取 IMU 输出；
 	 *    本周期电机增量被消费但不计入位姿（作为新起点） */
 	if (s_odom.need_delta_baseline) {
+		for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
+			s_odom.pending_delta_rev[i] = 0.0f;
+		}
 		s_odom.pose.yaw_deg = imu_angle.z_deg;
 		s_odom.need_delta_baseline = false;
 		return ERR_NONE;
@@ -117,7 +124,7 @@ static error_code_m chassis_odometry_update_readings(void) {
 	MecanumVelocity_t body_delta; /* 这里复用同一线性映射：vx/vy 字段是位移 mm，wz 不用 */
 
 	for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
-		wheel_delta_mm[i] = motor_delta_rev[i] * s_wheel_dir_sign[i] * mm_per_rev;
+		wheel_delta_mm[i] = s_odom.pending_delta_rev[i] * s_wheel_dir_sign[i] * mm_per_rev;
 	}
 
 	err = MecanumKinematics_Forward(&s_geometry, wheel_delta_mm, &body_delta);
@@ -133,6 +140,9 @@ static error_code_m chassis_odometry_update_readings(void) {
 		s_odom.pose.x_mm += body_delta.vx_mm_s * c - body_delta.vy_mm_s * s;
 		s_odom.pose.y_mm += body_delta.vx_mm_s * s + body_delta.vy_mm_s * c;
 		s_odom.pose.yaw_deg = world_yaw_deg;
+		for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
+			s_odom.pending_delta_rev[i] = 0.0f;
+		}
 	}
 	return ERR_NONE;
 }
@@ -164,6 +174,7 @@ error_code_m ChassisOdometry_Init(Motor_t *const motors[MECANUM_WHEEL_NUM], Imu_
 	/* 3：保存接口，位姿清零，下一拍 Get_Pose 只建立增量基线 */
 	for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
 		s_odom.motors[i] = motors[i];
+		s_odom.pending_delta_rev[i] = 0.0f;
 	}
 	s_odom.imu = imu;
 	s_odom.pose.x_mm = 0.0f;
@@ -183,6 +194,7 @@ error_code_m ChassisOdometry_Set_World_Pose(const MecanumPose_t *pose) {
 	ImuAngle_t angle;
 	error_code_m err;
 	float target_yaw;
+	uint8_t i;
 
 	/* 1：检查输入指针与初始化状态 */
 	if (pose == NULL) {
@@ -210,6 +222,9 @@ error_code_m ChassisOdometry_Set_World_Pose(const MecanumPose_t *pose) {
 	s_odom.pose.x_mm = pose->x_mm;
 	s_odom.pose.y_mm = pose->y_mm;
 	s_odom.pose.yaw_deg = target_yaw;
+	for (i = 0U; i < MECANUM_WHEEL_NUM; i++) {
+		s_odom.pending_delta_rev[i] = 0.0f;
+	}
 	s_odom.need_delta_baseline = true; /* 下一次成功 Get_Pose 刷新丢弃一拍旧轮增量 */
 	s_odom.sample_pending = true;      /* 使下一次 Get_Pose 重新采样 */
 	return ERR_NONE;

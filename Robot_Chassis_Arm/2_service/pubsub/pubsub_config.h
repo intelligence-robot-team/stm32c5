@@ -1,6 +1,6 @@
 /*!
  * @file    pubsub_config.h
- * @brief   PubSub 编译期配置：每个 Topic 的订阅者表容量。
+ * @brief   PubSub 服务编译期配置：每个 Topic 的订阅者表容量。
  *
  * 可在编译选项中预先定义 PUBSUB_MAX_SUBSCRIBERS 覆盖默认容量。
  */

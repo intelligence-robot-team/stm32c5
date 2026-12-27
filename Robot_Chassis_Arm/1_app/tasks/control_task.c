@@ -39,6 +39,7 @@
 
 /*================================================= 内部静态变量 =================================================*/
 static const MecanumVelocity_t s_zero_velocity = {0.0f, 0.0f, 0.0f}; /*!< 零速度常量。 */
+static error_code_m s_last_output_err = ERR_NONE; /*!< 最近一拍速度下发结果，供观测/仿真遥测。 */
 
 /* control_task 自己的命令订阅者与队列存储。FreeRTOS 静态队列存储区要求按
  * portBYTE_ALIGNMENT 对齐。 */
@@ -112,6 +113,8 @@ static void control_task_entry(void *arg) {
 	TickType_t last_wake = xTaskGetTickCount();
 	const float dt_s = (float)APP_CONTROL_PERIOD_MS / CONTROL_MS_PER_S;
 	const MotionSetpoint_t idle = {.mode = MOTION_MODE_IDLE};
+	const MecanumPose_t origin_pose = {0.0f, 0.0f, 0.0f};
+	bool origin_pending = true;
 	MecanumVelocity_t body_velocity = s_zero_velocity;
 
 	(void)arg;
@@ -123,6 +126,7 @@ static void control_task_entry(void *arg) {
 		return;
 	}
 	(void)Motion_Set_Mode(&idle);
+	s_last_output_err = ERR_NONE;
 
 	for (;;) {
 		MecanumPose_t pose;
@@ -133,6 +137,16 @@ static void control_task_entry(void *arg) {
 		/* 2：周期初只消费上一拍已到达的数据并积分，不等待、不发新请求 */
 		memset(&pose, 0, sizeof(pose));
 		odom_err = ChassisOdometry_Get_Pose(&pose);
+		if ((odom_err == ERR_NONE) && origin_pending) {
+			/* 上电第一组有效姿态把当前车头方向建立为世界 0°；此后命令航向/世界速度以初始车头为基准。 */
+			error_code_m origin_err = ChassisOdometry_Set_World_Pose(&origin_pose);
+			if (origin_err == ERR_NONE) {
+				pose = origin_pose;
+				origin_pending = false;
+			} else {
+				odom_err = origin_err;
+			}
+		}
 
 		/* 3：取新命令（同一指令的心跳已由 command_task 过滤，不重复发布） */
 		if (PubSub_Receive(&s_motion_sub, &cmd, 0U) == PUBSUB_OK) {
@@ -156,13 +170,27 @@ static void control_task_entry(void *arg) {
 		}
 
 		/* 5：唯一电机出口 */
-		(void)ChassisControl_Set_Body_Velocity(&velocity);
+		{
+			error_code_m output_err = ChassisControl_Set_Body_Velocity(&velocity);
+
+			if (output_err != ERR_NONE) {
+				/* 发送失败时先回 IDLE 并立即尝试发零速，不能让故障速度继续保留为运动目标。 */
+				error_code_m stop_err;
+
+				(void)Motion_Set_Mode(&idle);
+				body_velocity = s_zero_velocity;
+				stop_err = ChassisControl_Set_Body_Velocity(&s_zero_velocity);
+				s_last_output_err = (stop_err != ERR_NONE) ? stop_err : output_err;
+			} else {
+				s_last_output_err = ERR_NONE;
+			}
+		}
 
 		/* 6：本拍末发起下一周期位置查询，不等待应答 */
 		(void)ChassisOdometry_Request_Next();
 
 		/* 7：发布位姿给 command_task */
-		PubSub_Publish(&g_feedback_topic, &pose, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS), NULL);
+		PubSub_Publish(&g_feedback_topic, &pose, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 
 		/* 8：按固定周期阻塞到下一拍 */
 		vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_CONTROL_PERIOD_MS));
@@ -188,4 +216,11 @@ error_code_m ControlTask_Init(void) {
 
 	/* 3：按创建结果返回错误码 */
 	return (ok == pdPASS) ? ERR_NONE : ERR_FAIL;
+}
+
+/*!
+ * @brief 返回最近一拍速度下发错误码，供上层或仿真观测。
+ */
+error_code_m ControlTask_Get_Last_Output_Error(void) {
+	return s_last_output_err;
 }

@@ -3,12 +3,12 @@
  * @brief   上位机通信链路设备抽象基类：定义链路统一的读写接口。
  *
  * 分工：
- *   - 上层（APP）只持有 HostLink_t *（经 3_device/device_handles.h 的 g_host_link
- *     或由 App_Init 参数注入），经 HostLink_Read()/HostLink_Write() 收发
- *     CanFrame_t，不需要知道链路的具体实现（如 Can 句柄、槽位号）。
+ *   - 上层（APP）直接使用 3_device/device_handles.h 的 g_host_link，经
+ *     HostLink_Read()/HostLink_Write() 收发 CanFrame_t，不需要知道链路的具体实现
+ *     （如 Can 句柄、槽位号），也不通过 App_Init/CommandTask_Init 重复传入句柄。
  *   - 基类只保存 HostLinkOps_t 接口表，不持有 Can 句柄或接收槽位。
  *   - BSP 负责创建并初始化具体子类（当前为 HostLink_CAN_Init），再把基类
- *     指针交给上层。
+ *     指针填入 device_handles 的 g_host_link。
  */
 
 #ifndef HOST_LINK_H

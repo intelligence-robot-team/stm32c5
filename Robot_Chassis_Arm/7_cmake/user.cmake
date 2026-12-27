@@ -8,7 +8,7 @@ set(USER_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 
 # 源文件：按目录逐个登记，不递归、不用 GLOB
 set(USER_SOURCES
-    # app（messages/ 只放消息声明 .h，实现放 1_app 根目录）
+    # app
     ${USER_ROOT}/1_app/app_init.c
     ${USER_ROOT}/1_app/tasks/control_task.c
     ${USER_ROOT}/1_app/tasks/command_task.c
@@ -18,15 +18,15 @@ set(USER_SOURCES
     ${USER_ROOT}/2_service/chassis/chassis_control.c
     ${USER_ROOT}/2_service/chassis/chassis_odometry.c
     ${USER_ROOT}/2_service/time/time_service.c
+    ${USER_ROOT}/2_service/pubsub/pubsub.c
     # common / error
     # ${USER_ROOT}/5_common/error/error_code.c
     # common / general
-    ${USER_ROOT}/5_common/general/pubsub/pubsub.c
     # ${USER_ROOT}/5_common/general/xxx.c
     ${USER_ROOT}/5_common/general/buffer/ring_buffer.c
     ${USER_ROOT}/5_common/general/buffer/double_buffer.c
-    # common / specific
-    # ${USER_ROOT}/5_common/specific/xxx.c
+    # common / protocol
+    ${USER_ROOT}/5_common/protocal/host_protocol.c
     # common / algorithm
     ${USER_ROOT}/5_common/algorithm/mecanum_kinematics.c
     ${USER_ROOT}/5_common/algorithm/pid.c
@@ -35,12 +35,12 @@ set(USER_SOURCES
     ${USER_ROOT}/5_common/filter/kalman.c
     ${USER_ROOT}/5_common/filter/lowpass.c
     # common / message
-    # ${USER_ROOT}/5_common/message/chassis_message.c
     # middleware（6_middleware）：FreeRTOS-Plus-CLI 命令行解释器
     ${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c
     # driver
     ${USER_ROOT}/3_driver/can/can.c
     # device
+    ${USER_ROOT}/3_device/device_handles.c
     ${USER_ROOT}/3_device/motor/motor.c
     ${USER_ROOT}/3_device/motor/motor_can.c
     ${USER_ROOT}/3_device/motor/motor_stepper_zdt_emm.c
@@ -51,7 +51,6 @@ set(USER_SOURCES
     ${USER_ROOT}/3_device/host_link/host_link_can.c
     # bsp
     ${USER_ROOT}/4_bsp/board_init.c
-    ${USER_ROOT}/4_bsp/board_callback.c
 )
 
 set(USER_INCLUDE_DIRS
@@ -62,16 +61,15 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/2_service/motion
     ${USER_ROOT}/2_service/chassis
     ${USER_ROOT}/2_service/time
+    ${USER_ROOT}/2_service/pubsub
     ${USER_ROOT}/5_common/error
     ${USER_ROOT}/5_common/general
-    ${USER_ROOT}/5_common/general/pubsub
     ${USER_ROOT}/5_common/type
     ${USER_ROOT}/5_common/general/buffer
     ${USER_ROOT}/5_common/general/math/math_utils
-    ${USER_ROOT}/5_common/specific
+    ${USER_ROOT}/5_common/protocal
     ${USER_ROOT}/5_common/algorithm
     ${USER_ROOT}/5_common/filter
-    ${USER_ROOT}/5_common/message
     ${USER_ROOT}/6_middleware/freertos_cli
     ${USER_ROOT}/3_driver/can
     ${USER_ROOT}/3_device

@@ -1,6 +1,6 @@
 /*!
  * @file    pubsub.h
- * @brief   通用 FreeRTOS 发布订阅模块：Topic / Subscriber / 按值广播。
+ * @brief   基于 FreeRTOS 的通用发布订阅服务：Topic / Subscriber / 按值广播。
  *
  * 只依赖 C 标准库、FreeRTOS 与自身头文件，不感知任何业务消息类型。
  * 第一版使用静态内存与按值复制：队列、队列数据区、Topic 发布锁都由调用方提供静态存储，
@@ -47,15 +47,6 @@ typedef enum {
 	PUBSUB_ERR_LOCK,   /*!< 等待发布锁超时 */
 	PUBSUB_ERR_CREATE  /*!< 创建队列或互斥量失败 */
 } PubSubStatus_m;
-
-/*!
- * @brief 一次广播的投递统计结果。
- */
-typedef struct {
-	UBaseType_t total; /*!< 订阅者总数 */
-	UBaseType_t ok;    /*!< 投递成功数 */
-	UBaseType_t fail;  /*!< 投递失败数 */
-} PubSubResult_t;
 
 /*!
  * @brief 订阅者对象：持有独立的静态队列与投递策略。
@@ -108,13 +99,12 @@ PubSubStatus_m PubSub_Subscribe(PubSubTopic_t *topic, PubSubSubscriber_t *sub,
  * @param topic 已初始化的主题对象。
  * @param msg 待广播的消息，按 msg_size 字节复制。
  * @param lock_wait 等待其他发布者释放发布锁的最长时间，不等待慢订阅者腾出队列。
- * @param res 投递统计结果输出，可为 NULL。
  * @return PUBSUB_OK 全部成功；PUBSUB_PARTIAL 部分成功；PUBSUB_ALL_FAIL 全部失败；
  *         PUBSUB_NO_SUBS 没有订阅者；PUBSUB_ERR_ARG 参数非法；
  *         PUBSUB_ERR_UNINIT Topic 未初始化；PUBSUB_ERR_LOCK 等待发布锁超时。
+ *         投递结果只通过返回值汇总，不另设统计出参。
  */
-PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait,
-                              PubSubResult_t *res);
+PubSubStatus_m PubSub_Publish(PubSubTopic_t *topic, const void *msg, TickType_t lock_wait);
 
 /*!
  * @brief 注销 Topic：释放发布锁并清空全部订阅关系（Subscriber 的 queue 置 NULL）。

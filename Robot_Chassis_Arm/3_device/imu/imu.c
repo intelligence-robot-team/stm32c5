@@ -54,3 +54,35 @@ error_code_m Imu_Set_Angle(Imu_t *self, const ImuAngle_t *angle) {
 	/* 2：转发给子类计算置偏量，错误码原样返回 */
 	return self->ops->Set_Angle(self, angle);
 }
+
+/*!
+ * @brief 检查 Ops 后把读取角速度请求转发给具体子类。
+ */
+error_code_m Imu_Get_Angular_Velocity(Imu_t *self, ImuAngularVelocity_t *angular_velocity) {
+	/* 1：检查实例、输出指针与 Ops 绑定 */
+	if ((self == NULL) || (angular_velocity == NULL)) {
+		return ERR_PARAM;
+	}
+	if ((self->ops == NULL) || (self->ops->Get_Angular_Velocity == NULL)) {
+		return ERR_STATE;
+	}
+
+	/* 2：转发给子类读取未融合的角速度，错误码原样返回 */
+	return self->ops->Get_Angular_Velocity(self, angular_velocity);
+}
+
+/*!
+ * @brief 检查 Ops 后把读取加速度请求转发给具体子类。
+ */
+error_code_m Imu_Get_Acceleration(Imu_t *self, ImuAcceleration_t *acceleration) {
+	/* 1：检查实例、输出指针与 Ops 绑定 */
+	if ((self == NULL) || (acceleration == NULL)) {
+		return ERR_PARAM;
+	}
+	if ((self->ops == NULL) || (self->ops->Get_Acceleration == NULL)) {
+		return ERR_STATE;
+	}
+
+	/* 2：转发给子类读取未融合的加速度，错误码原样返回 */
+	return self->ops->Get_Acceleration(self, acceleration);
+}

@@ -230,6 +230,8 @@ if (ptr == NULL) {
 ptr->data = 1;  // 未判空
 ```
 
+以上要求针对**接口边界**（公开接口、回调入口、跨模块调用）。只在本模块内部被已校验调用者调用的 `static` 函数，可以把非空、已初始化作为前置条件，不在每一层重复判空；见 §9。
+
 ### 2. 返回值检查
 
 调用方必须检查返回值：
@@ -246,6 +248,8 @@ if (ret != ERR_OK) {
 ```c
 uart_write(...);  // 忽略返回值
 ```
+
+接口边界及可能失败的调用（HAL、RTOS、队列、总线、外部协议解析等）必须处理返回值；内部已由边界统一检查、只需向上透传同一错误的调用链，不重复包装同一个错误码。
 
 ## 5. 宏规则
 
@@ -367,6 +371,31 @@ return -2;
 return -3;
 ```
 
+### 检查边界
+
+- **接口边界负责检查**：公开 API、设备/模块 `Init`、BSP/HAL 回调入口、跨任务消息入口，应完整检查指针、参数范围、初始化状态、Ops 绑定及外部输入，返回统一错误码。
+- **内部可信调用不重复检查**
+- **不要用重复检查冒充防御性编程**：
+
+```c
+/* 接口边界：检查一次 */
+error_code_m Xxx_Read(Xxx_t *self, float *out) {
+    if ((self == NULL) || (out == NULL)) {
+        return ERR_PARAM;
+    }
+    if ((self->ops == NULL) || (self->ops->Read == NULL)) {
+        return ERR_STATE;
+    }
+    return self->ops->Read(self, out);
+}
+
+/* 内部可信实现：前置条件已由 wrapper 保证，不再重复判空 */
+static error_code_m xxx_read_impl(Xxx_t *self, float *out) {
+    *out = self->value;
+    return ERR_NONE;
+}
+```
+
 ## 验证清单
 
 生成或审查代码后，确认：
@@ -374,8 +403,8 @@ return -3;
 - [ ] 使用 `<stdint.h>` 类型，不直接使用 `int`、`short`、`long`、`unsigned`
 - [ ] 布尔值使用 `<stdbool.h>`
 - [ ] 内部函数声明为 `static`
-- [ ] 指针解引用前均已检查
-- [ ] 未忽略返回值
+- [ ] 接口边界已检查指针、状态和 Ops 绑定；内部可信调用没有重复判空/判状态
+- [ ] 外部/底层调用返回值已检查，内部错误只透传、不重复包装
 - [ ] 运行时不使用 `malloc`/`free`
 - [ ] 无魔数，所有常量均为具名宏
 - [ ] 宏体已加括号
