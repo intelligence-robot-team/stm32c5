@@ -10,7 +10,7 @@
 #       只会产生无意义的巨大 diff。
 #
 # 自己写的代码不用改本文件：放进
-#   Robot_Chassis_Arm_cmake/{app,module,device,platform,bsp}/
+#   Robot_Chassis_Arm_cmake/{app,module,device,bsp}/
 #   Robot_Chassis_Arm_cmake/cmake/user.cmake
 # 都不在下列清单内，会自动被格式化。
 #
@@ -59,11 +59,7 @@ Robot_Chassis_Arm_cmake/generated/*/*
 # cmake/... 1 层
 Robot_Chassis_Arm_cmake/cmake/*
 
-# 工程根生成文件
-Robot_Chassis_Arm_cmake/main.c
-Robot_Chassis_Arm_cmake/main.h
-Robot_Chassis_Arm_cmake/CMakeLists.txt
-Robot_Chassis_Arm_cmake/CMakePresets.json
+
 
 # ---------- RTE 板级文件（startup / system / 链接脚本 / RTE_Components.h） ----------
 Robot_Chassis_Arm_cmake/user_modifiable/*

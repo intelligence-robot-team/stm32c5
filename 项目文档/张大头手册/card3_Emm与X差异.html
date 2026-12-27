@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><style>
+* { box-sizing: border-box; }
+body { margin:0; background:#fff; width:1240px;
+       font-family:"Microsoft YaHei","Segoe UI",sans-serif; color:#16181d; }
+.wrap { padding:38px 44px 34px; }
+h1 { font-size:31px; margin:0 0 6px; }
+.sub { font-size:15px; color:#6b7280; margin-bottom:20px; }
+.sub b { color:#16181d; }
+table { border-collapse:collapse; width:100%; font-size:14px; margin-top:8px; }
+th,td { border:1px solid #e0e4ea; padding:10px 12px; text-align:left; vertical-align:top; }
+th { background:#f7f8fa; font-size:12.5px; letter-spacing:.5px; color:#4b5563; }
+th.e { background:#eef4ec; color:#2e5c3a; }
+th.x { background:#eef1f8; color:#2b4c7e; }
+td.k { background:#fafbfc; font-weight:700; width:130px; white-space:nowrap; }
+code { font-family:Consolas,monospace; background:#f2f3f5; padding:1px 5px; border-radius:3px; font-size:13px; }
+pre { background:#1e2227; color:#e6e8eb; padding:12px 14px; border-radius:6px; margin:10px 0 0;
+      font-family:Consolas,monospace; font-size:13.5px; line-height:1.7; white-space:pre-wrap; }
+pre b { color:#ffcf70; }
+pre i { color:#8b97a6; font-style:normal; }
+.row { display:flex; gap:22px; margin-top:16px; align-items:flex-start; }
+.card { flex:1; border:1px solid #d8dce2; border-radius:9px; padding:15px 17px; }
+.card h3 { margin:0 0 8px; font-size:15px; }
+.card.e { border-color:#9dc0a8; }
+.card.x { border-color:#9fb6d6; }
+.tip { margin-top:20px; padding:14px 18px; background:#fdf3d7; border-left:4px solid #c9a227; font-size:14.5px; line-height:1.65; }
+.warn { margin-top:12px; padding:12px 16px; background:#fdf6f5; border-left:4px solid #c0392b; font-size:14px; line-height:1.6; }
+</style></head><body><div class="wrap">
+
+<h1>Emm 与 X 固件：同一条指令不能混用</h1>
+<div class="sub">本机 <b>X42_V2.0 · Emm_V5.0</b>（屏幕第二行 <code>0.00err</code>、绿灯常亮）　|　X 固件仅作对照（屏幕 <code>0.0°</code>、绿灯 1 秒闪 1 次）　|　<b>v2 修订：位置模式字节数更正</b></div>
+
+<table>
+<tr><th style="width:130px">项目</th><th class="e" style="width:38%">Emm 固件（本机默认）</th><th class="x">X 固件</th></tr>
+<tr><td class="k">速度帧</td><td><b>8 字节</b>：<code>F6 DIR VEL(2) ACC(1) SYNC 6B</code></td><td><b>9 字节</b>：<code>F6 DIR ACC(2) VEL(2) SYNC 6B</code></td></tr>
+<tr><td class="k">字节顺序</td><td>速度在前，加速度在后</td><td><b>加速度在前，速度在后</b></td></tr>
+<tr><td class="k">速度单位</td><td><b>1 RPM</b>（0~3000）；<code>S_Vel_IS=Enable</code> 后 0.1 RPM</td><td><b>0.1 RPM</b>（0~3000.0）</td></tr>
+<tr><td class="k">加速度</td><td>1 字节档位 00~FF，每 <code>(256-ACC)×50µs</code> 变 1 RPM，<b>值越大加速越快</b></td><td>2 字节，RPM/s（0~65535）</td></tr>
+<tr><td class="k">位置换算</td><td><b>65536 / 圈</b>，角度 = pos × 360 / 65536</td><td><b>3600 / 圈</b>，角度 = pos / 10</td></tr>
+<tr><td class="k">转速回读</td><td>RPM</td><td>0.1 RPM（÷10）</td></tr>
+<tr><td class="k">位置模式<br>字节数</td><td><code>FD</code> = <b>13</b> 字节，脉冲数（3200/圈）</td><td><code>FB</code> = <b>12</b>、<code>FD</code> = <b>16</b>、<code>CD</code> = <b>18</b> 字节，位置 0.1°</td></tr>
+<tr><td class="k">到位上报</td><td colspan="2"><code>地址 FD 9F 6B</code>；由 <code>Response</code> 菜单的 <code>Reached</code>/<code>Both</code> 打开，条件是两位置之差 &lt; 位置到达窗口（默认 0.1°）</td></tr>
+<tr><td class="k">力矩模式</td><td><b>无</b></td><td>有（<code>E2</code> / <code>C6</code>）</td></tr>
+<tr><td class="k">多机打包 AA</td><td><b>无</b></td><td>仅 X42S / Y42</td></tr>
+<tr><td class="k">使能 / 停止 / 读状态</td><td colspan="2" style="text-align:center"><b>两种固件完全相同</b>（<code>F3 AB EN SYNC 6B</code> / <code>FE 98 SYNC 6B</code> / <code>3A 6B</code>）</td></tr>
+</table>
+
+<div class="row">
+  <div class="card e">
+    <h3>Emm：1500 RPM、CCW、档位 1</h3>
+<pre><i>串口</i>
+01 F6 01 05 DC 01 00 6B
+     <i>↑  ↑─────↑  ↑  ↑</i>
+   DIR  VEL=1500 ACC SY
+
+<i>CAN</i>  ID 0x0100  DLC 7
+F6 01 05 DC 01 00 6B</pre>
+  </div>
+  <div class="card x">
+    <h3>X：1000 RPM/s、3000.0 RPM</h3>
+<pre><i>串口</i>
+01 F6 00 03 E8 75 30 00 6B
+     <i>↑  ↑─────↑  ↑─────↑  ↑</i>
+   DIR  ACC=1000 VEL=30000 SY
+
+<i>CAN</i>  ID 0x0100  DLC 8
+F6 00 03 E8 75 30 00 6B</pre>
+  </div>
+</div>
+
+<div class="warn">
+<b>一个容易数错的地方</b>：X 固件位置模式常被写成 11 / 15 字节 —— 那是第三方驱动把"方向"和"同步"压进同一个字节（bit7 方向、bit0 同步）。官方示例里两者是分开的两个字节，所以实际是 <b>12 / 16</b> 字节。按合并版组帧，后半段字节会错位。
+</div>
+
+<div class="tip">
+<b>混用的后果</b>：把 Emm 帧发给 X 板子，驱动器会把 <code>VEL_H</code> 当加速度高字节、<code>VEL_L</code> 当加速度低字节 —— 速度被解析成 0 或极大值，表现为不动、抖动或直接回 <code>E2</code>（参数错）。换板子/刷固件后，<b>组帧函数必须跟着切换长度、顺序、单位三处</b>。
+</div>
+
+</div></body></html>
