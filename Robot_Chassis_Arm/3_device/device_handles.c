@@ -9,7 +9,7 @@
 #include "device_handles.h"
 
 /*================================================= 全局变量 =================================================*/
-HostLink_t *g_host_link = NULL; /*!< 上位机链路基类句柄。 */
-Imu_t *g_imu = NULL;            /*!< IMU 基类句柄。 */
+HostLink_t *g_host_link = NULL;               /*!< 上位机链路基类句柄。 */
+Imu_t *g_imu = NULL;                          /*!< IMU 基类句柄。 */
 Motor_t *g_motor[MECANUM_WHEEL_NUM] = {NULL}; /*!< 四轮电机基类句柄，序 L0/L1/R0/R1。 */
 void (*g_host_rx_notify)(void) = NULL; /*!< 主机 CAN1 收帧回调，由 command_task 注册。 */

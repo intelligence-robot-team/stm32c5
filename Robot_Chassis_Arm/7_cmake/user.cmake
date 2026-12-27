@@ -28,7 +28,7 @@ set(USER_SOURCES
     # common / protocol
     ${USER_ROOT}/5_common/protocal/host_protocol.c
     # common / algorithm
-    ${USER_ROOT}/5_common/algorithm/mecanum_kinematics.c
+    ${USER_ROOT}/5_common/algorithm/mecanum/mecanum_kinematics.c
     ${USER_ROOT}/5_common/algorithm/pid.c
     # ${USER_ROOT}/5_common/algorithm/filter.c
     # common / filter
@@ -64,11 +64,11 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/2_service/pubsub
     ${USER_ROOT}/5_common/error
     ${USER_ROOT}/5_common/general
-    ${USER_ROOT}/5_common/type
     ${USER_ROOT}/5_common/general/buffer
     ${USER_ROOT}/5_common/general/math/math_utils
     ${USER_ROOT}/5_common/protocal
     ${USER_ROOT}/5_common/algorithm
+    ${USER_ROOT}/5_common/algorithm/mecanum
     ${USER_ROOT}/5_common/filter
     ${USER_ROOT}/6_middleware/freertos_cli
     ${USER_ROOT}/3_driver/can

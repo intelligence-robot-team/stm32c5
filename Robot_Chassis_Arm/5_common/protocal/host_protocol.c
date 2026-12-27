@@ -11,7 +11,7 @@
 /* 上行反馈帧（暂定，Q-4 物理协议确定后可调整）：标准帧 ID 0x101，8 字节小端：
  *   [0..1] x_mm (int16)   [2..3] y_mm (int16)
  *   [4..5] yaw (0.01°, int16)   [6..7] 保留 0 */
-#define HOST_PROTOCOL_FEEDBACK_CAN_ID (0x101U)          /*!< 上行反馈帧的 CAN ID。 */
+#define HOST_PROTOCOL_FEEDBACK_CAN_ID (0x101U) /*!< 上行反馈帧的 CAN ID。 */
 #define HOST_PROTOCOL_FEEDBACK_YAW_LSB_PER_DEG (100.0f) /*!< 上行帧 yaw 的编码系数，100 LSB/deg。 */
 
 /* 下行命令帧（暂定，Q-1 / Q-4 物理协议确定后可调整）：8 字节小端

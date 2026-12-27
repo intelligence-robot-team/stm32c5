@@ -19,8 +19,8 @@
 extern "C" {
 #endif
 
-#define IMU_ATK_DMA_BUF_SIZE (64U)         /*!< UART ToIdle DMA 接收缓冲字节数。 */
-#define IMU_ATK_ANGLE_FRAME_LEN (11U)      /*!< 姿态角帧总长度，含帧头与校验和。 */
+#define IMU_ATK_DMA_BUF_SIZE (64U)    /*!< UART ToIdle DMA 接收缓冲字节数。 */
+#define IMU_ATK_ANGLE_FRAME_LEN (11U) /*!< 姿态角帧总长度，含帧头与校验和。 */
 #define IMU_ATK_ACCEL_GYRO_FRAME_LEN (17U) /*!< 加速度 + 角速度帧总长度，含帧头与校验和。 */
 
 /*================================================= 类型定义 =================================================*/
@@ -32,16 +32,16 @@ typedef struct Imu_ATK_t Imu_ATK_t;
 struct Imu_ATK_t {
 	Imu_t base; /*!< 继承的 IMU 基类，必须是首个成员。 */
 
-	DoubleBuffer_t rx_buf;                          /*!< 通用双缓冲控制块：中断写入、任务读出。 */
+	DoubleBuffer_t rx_buf; /*!< 通用双缓冲控制块：中断写入、任务读出。 */
 	uint8_t rx_storage[2][IMU_ATK_ANGLE_FRAME_LEN]; /*!< 双缓冲的两块原始帧存储。 */
 	DoubleBuffer_t accel_gyro_buf; /*!< 加速度 + 角速度双缓冲控制块：中断写入、任务读出。 */
 	uint8_t accel_gyro_storage[2][IMU_ATK_ACCEL_GYRO_FRAME_LEN]; /*!< 该双缓冲的两块原始帧存储。 */
 
 	ImuAngle_t raw_deg; /*!< 最近一次解析成功的原始角度（未叠加置偏），无新帧时沿用。 */
-	bool raw_valid;     /*!< 是否已有解析成功的原始角度。 */
+	bool raw_valid;                            /*!< 是否已有解析成功的原始角度。 */
 	ImuAngularVelocity_t raw_angular_velocity; /*!< 最近一次解析成功的角速度，无新帧时沿用。 */
-	ImuAcceleration_t raw_acceleration;        /*!< 最近一次解析成功的加速度，无新帧时沿用。 */
-	bool raw_motion_valid;                     /*!< 是否已有解析成功的角速度和加速度。 */
+	ImuAcceleration_t raw_acceleration; /*!< 最近一次解析成功的加速度，无新帧时沿用。 */
+	bool raw_motion_valid;              /*!< 是否已有解析成功的角速度和加速度。 */
 
 	hal_uart_handle_t *uart;               /*!< BSP 注入的 UART 句柄。 */
 	uint8_t dma_buf[IMU_ATK_DMA_BUF_SIZE]; /*!< ToIdle DMA 接收缓冲。 */

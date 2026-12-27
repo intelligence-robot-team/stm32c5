@@ -32,7 +32,7 @@ extern "C" {
 #define BOARD_HOST_CMD_FRAME_LEN (8U)             /*!< 下行帧长度，单位 byte。 */
 #define BOARD_HOST_CMD_EXT_MODE (0U)              /*!< 0 表示只收标准帧。 */
 #define BOARD_HOST_CMD_RX_MODE (CAN_RX_MODE_RING) /*!< 接收槽位缓冲模式。 */
-#define BOARD_FDCAN_RX_DATA_MAX (64U)             /*!< FDCAN 单帧数据区上限，HAL 接收缓冲不得小于此值。 */
+#define BOARD_FDCAN_RX_DATA_MAX (64U) /*!< FDCAN 单帧数据区上限，HAL 接收缓冲不得小于此值。 */
 
 #ifdef __cplusplus
 }

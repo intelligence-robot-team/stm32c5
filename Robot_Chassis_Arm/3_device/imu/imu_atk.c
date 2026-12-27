@@ -13,17 +13,17 @@
 #include "math_utils.h"
 
 /*================================================= 宏定义 =================================================*/
-#define IMU_ATK_HEADER_0 (0x55U)             /*!< 帧头第 1 字节。 */
-#define IMU_ATK_HEADER_1 (0x55U)             /*!< 帧头第 2 字节。 */
-#define IMU_ATK_TYPE_ANGLE (0x01U)           /*!< 姿态角帧类型。 */
-#define IMU_ATK_ANGLE_LEN (6U)               /*!< 姿态角帧数据区字节数：3 轴 × int16。 */
-#define IMU_ATK_TYPE_ACCEL_GYRO (0x03U)      /*!< 加速度 + 角速度帧类型。 */
-#define IMU_ATK_ACCEL_GYRO_LEN (12U)         /*!< 加速度 + 角速度帧数据区字节数：6 轴 × int16。 */
-#define IMU_ATK_MAX_DATA_LEN (12U)           /*!< 数据区长度合法上限，超过视为残帧。 */
-#define IMU_ATK_FRAME_OVERHEAD (5U)          /*!< 帧头 2 字节 + TYPE + LEN + SUM。 */
-#define IMU_ATK_TYPE_INDEX (2U)              /*!< TYPE 在帧中的下标。 */
-#define IMU_ATK_LEN_INDEX (3U)               /*!< LEN 在帧中的下标。 */
-#define IMU_ATK_PAYLOAD_INDEX (4U)           /*!< 数据区起始下标。 */
+#define IMU_ATK_HEADER_0 (0x55U)        /*!< 帧头第 1 字节。 */
+#define IMU_ATK_HEADER_1 (0x55U)        /*!< 帧头第 2 字节。 */
+#define IMU_ATK_TYPE_ANGLE (0x01U)      /*!< 姿态角帧类型。 */
+#define IMU_ATK_ANGLE_LEN (6U)          /*!< 姿态角帧数据区字节数：3 轴 × int16。 */
+#define IMU_ATK_TYPE_ACCEL_GYRO (0x03U) /*!< 加速度 + 角速度帧类型。 */
+#define IMU_ATK_ACCEL_GYRO_LEN (12U) /*!< 加速度 + 角速度帧数据区字节数：6 轴 × int16。 */
+#define IMU_ATK_MAX_DATA_LEN (12U)  /*!< 数据区长度合法上限，超过视为残帧。 */
+#define IMU_ATK_FRAME_OVERHEAD (5U) /*!< 帧头 2 字节 + TYPE + LEN + SUM。 */
+#define IMU_ATK_TYPE_INDEX (2U)     /*!< TYPE 在帧中的下标。 */
+#define IMU_ATK_LEN_INDEX (3U)      /*!< LEN 在帧中的下标。 */
+#define IMU_ATK_PAYLOAD_INDEX (4U)  /*!< 数据区起始下标。 */
 #define IMU_ATK_FULL_SCALE_COUNTS (32768.0f) /*!< int16 满量程对应的计数。 */
 #define IMU_ATK_DEG_PER_COUNT (180.0f / IMU_ATK_FULL_SCALE_COUNTS) /*!< 角度换算系数。 */
 #define IMU_ATK_GYRO_FULL_SCALE_DPS (2000.0f) /*!< 陀螺仪默认量程：±2000 deg/s。 */

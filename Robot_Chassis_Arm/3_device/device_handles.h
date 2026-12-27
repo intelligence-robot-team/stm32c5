@@ -20,10 +20,10 @@ extern "C" {
 #endif
 
 /*================================================= 全局变量 =================================================*/
-extern HostLink_t *g_host_link; /*!< 上位机链路基类句柄。 */
-extern Imu_t *g_imu;            /*!< IMU 基类句柄。 */
+extern HostLink_t *g_host_link;             /*!< 上位机链路基类句柄。 */
+extern Imu_t *g_imu;                        /*!< IMU 基类句柄。 */
 extern Motor_t *g_motor[MECANUM_WHEEL_NUM]; /*!< 四轮电机基类句柄，序 L0/L1/R0/R1。 */
-extern void (*g_host_rx_notify)(void);      /*!< 主机 CAN1 收帧回调，由 command_task 注册。 */
+extern void (*g_host_rx_notify)(void); /*!< 主机 CAN1 收帧回调，由 command_task 注册。 */
 
 #ifdef __cplusplus
 }

@@ -50,3 +50,25 @@ error_code_m App_Init(void) {
 	vTaskStartScheduler();
 	return ERR_FAIL; /* 仅当调度器启动失败（如堆不足）才会走到这里 */
 }
+
+/*!
+ * @brief 栈溢出钩子（configCHECK_FOR_STACK_OVERFLOW = 2）：关中断停机，等待看门狗/复位。
+ */
+void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName) {
+	/* 1：忽略钩子参数，不做任何诊断输出 */
+	(void)xTask;
+	(void)pcTaskName;
+
+	/* 2：关中断并原地死循环停机 */
+	taskDISABLE_INTERRUPTS();
+	for (;;) {}
+}
+
+/*!
+ * @brief 动态内存分配失败钩子（configUSE_MALLOC_FAILED_HOOK = 1）：关中断停机。
+ */
+void vApplicationMallocFailedHook(void) {
+	/* 1：关中断并原地死循环停机 */
+	taskDISABLE_INTERRUPTS();
+	for (;;) {}
+}

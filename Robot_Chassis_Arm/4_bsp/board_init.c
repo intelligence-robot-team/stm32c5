@@ -17,11 +17,11 @@
 #include <stdbool.h>
 
 /*================================================= 内部静态变量 =================================================*/
-static Can_t s_can1;                                   /*!< 上位机 CAN（FDCAN1）。 */
-static Can_t s_can2;                                   /*!< 电机 CAN（FDCAN2）。 */
-static Imu_ATK_t s_board_imu;                          /*!< 正点原子 IMU 实例。 */
+static Can_t s_can1;                                       /*!< 上位机 CAN（FDCAN1）。 */
+static Can_t s_can2;                                       /*!< 电机 CAN（FDCAN2）。 */
+static Imu_ATK_t s_board_imu;                              /*!< 正点原子 IMU 实例。 */
 static Motor_StepperZDT_Emm_t s_motors[BOARD_MOTOR_COUNT]; /*!< 四轮电机对象。 */
-static HostLinkCAN_t s_host_link;                      /*!< 上位机 CAN 链路对象。 */
+static HostLinkCAN_t s_host_link;                          /*!< 上位机 CAN 链路对象。 */
 
 /*================================================= 对外接口实现 =================================================*/
 /*!

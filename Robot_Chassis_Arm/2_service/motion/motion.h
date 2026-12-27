@@ -55,8 +55,8 @@ typedef struct {
 typedef struct {
 	MotionMode_m mode; /*!< 目标运动模式。 */
 	union {
-		MecanumPose_t pose;               /*!< MOVE_TO_POSE：世界系目标位姿。 */
-		MotionHeadingSpeed_t heading;     /*!< HEADING_SPEED：车体平移速度 + 目标航向。 */
+		MecanumPose_t pose;           /*!< MOVE_TO_POSE：世界系目标位姿。 */
+		MotionHeadingSpeed_t heading; /*!< HEADING_SPEED：车体平移速度 + 目标航向。 */
 		MecanumVelocity_t world_velocity; /*!< WORLD_VELOCITY：世界系速度。 */
 	} u;                                  /*!< 按 mode 选择的参数。 */
 } MotionSetpoint_t;

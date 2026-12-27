@@ -40,8 +40,8 @@ typedef struct {
 	Imu_t *imu;                         /*!< IMU 抽象接口，航向取 z_deg。 */
 	MecanumPose_t pose;                 /*!< 世界系位姿：x/y mm，yaw deg。 */
 	float pending_delta_rev[MECANUM_WHEEL_NUM]; /*!< 已读取但尚未成功积分的轮增量，rev。 */
-	bool need_delta_baseline;           /*!< Set_World_Pose 后丢弃下一拍轮子增量。 */
-	bool sample_pending; /*!< Request_Next 后，下一次 Get_Pose 允许刷新一次。 */
+	bool need_delta_baseline; /*!< Set_World_Pose 后丢弃下一拍轮子增量。 */
+	bool sample_pending;      /*!< Request_Next 后，下一次 Get_Pose 允许刷新一次。 */
 	error_code_m last_update_err; /*!< 最近一次 Get_Pose 刷新时的读取结果。 */
 	bool initialized;             /*!< 是否已完成 Init。 */
 } ChassisOdometry_t;
