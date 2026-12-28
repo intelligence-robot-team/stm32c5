@@ -106,14 +106,15 @@ static void command_task_entry(void *arg) {
 	(void)arg;
 
 	/* 1：注册位姿反馈订阅者；失败则删除本任务 */
-	if (PubSub_Subscribe(&g_feedback_topic, &s_feedback_sub, 1U, PUBSUB_LATEST, s_feedback_buf,
-	                     sizeof(s_feedback_buf)) != PUBSUB_OK) {
+	if (PubSub_Subscribe(Topics_Get(TOPIC_ID_FEEDBACK), &s_feedback_sub, 1U, PUBSUB_LATEST,
+	                     s_feedback_buf, sizeof(s_feedback_buf)) != PUBSUB_OK) {
 		vTaskDelete(NULL);
 		return;
 	}
 
 	/* 2：上电先发一次 STOP，control_task 从默认 STOP 状态开始，收到后仍输出零速 */
-	PubSub_Publish(&g_motion_topic, &last_cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
+	PubSub_Publish(Topics_Get(TOPIC_ID_MOTION_CMD), &last_cmd,
+	               pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 
 	for (;;) {
 		uint32_t now_ms = Time_Now_Ms();
@@ -140,7 +141,8 @@ static void command_task_entry(void *arg) {
 
 			/* 4：只有指令内容变化才发布，避免心跳重复触发轨迹/PID 重置 */
 			if (memcmp(&cmd, &last_cmd, sizeof(cmd)) != 0) {
-				PubSub_Publish(&g_motion_topic, &cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
+				PubSub_Publish(Topics_Get(TOPIC_ID_MOTION_CMD), &cmd,
+				               pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 				last_cmd = cmd;
 			}
 		}
@@ -150,7 +152,8 @@ static void command_task_entry(void *arg) {
 		if (connected && ((uint32_t)(now_ms - last_rx_ms) > APP_COMMAND_HEARTBEAT_TIMEOUT_MS)) {
 			connected = false;
 			last_cmd = (MotionCmd_t){.type = MOTION_CMD_STOP};
-			PubSub_Publish(&g_motion_topic, &last_cmd, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
+			PubSub_Publish(Topics_Get(TOPIC_ID_MOTION_CMD), &last_cmd,
+			               pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 		}
 
 		/* 6：到达遥测周期时，有有效位姿就回传一次 */
@@ -192,8 +195,8 @@ error_code_m CommandTask_Init(void) {
 
 	/* 2：命令 Topic 由生产者 command_task 在 Init 中初始化；仿真复位先 deinit 清理旧锁与
 	 *    订阅表（Subscriber 的 queue），任务入口再重新 Subscribe */
-	PubSub_Topic_Deinit(&g_motion_topic);
-	if (PubSub_Topic_Init(&g_motion_topic, sizeof(MotionCmd_t)) != PUBSUB_OK) {
+	PubSub_Topic_Deinit(Topics_Get(TOPIC_ID_MOTION_CMD));
+	if (PubSub_Topic_Init(Topics_Get(TOPIC_ID_MOTION_CMD), sizeof(MotionCmd_t)) != PUBSUB_OK) {
 		return ERR_FAIL;
 	}
 

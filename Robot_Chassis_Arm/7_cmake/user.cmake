@@ -10,6 +10,7 @@ set(USER_ROOT ${CMAKE_CURRENT_LIST_DIR}/..)
 set(USER_SOURCES
     # app
     ${USER_ROOT}/1_app/app_init.c
+    ${USER_ROOT}/1_app/topics/topics.c
     ${USER_ROOT}/1_app/tasks/control_task.c
     ${USER_ROOT}/1_app/tasks/command_task.c
     # service
@@ -37,8 +38,14 @@ set(USER_SOURCES
     # common / message
     # middleware（6_middleware）：FreeRTOS-Plus-CLI 命令行解释器
     ${USER_ROOT}/6_middleware/freertos_cli/FreeRTOS_CLI.c
+    # middleware（6_middleware）：SystemView / RTT 调试可视化（SEGGER 官方源码）
+    ${USER_ROOT}/6_middleware/systemview/RTT/SEGGER_RTT.c
+    ${USER_ROOT}/6_middleware/systemview/RTT/SEGGER_RTT_ASM_ARMv7M.S
+    ${USER_ROOT}/6_middleware/systemview/SYSVIEW/SEGGER_SYSVIEW.c
+    ${USER_ROOT}/6_middleware/systemview/FreeRTOS11/SEGGER_SYSVIEW_FreeRTOS.c
+    ${USER_ROOT}/6_middleware/systemview/FreeRTOS11/SEGGER_SYSVIEW_Config_FreeRTOS.c
     # driver
-    ${USER_ROOT}/3_driver/can/can.c
+    ${USER_ROOT}/8_driver/can/can.c
     # device
     ${USER_ROOT}/3_device/device_handles.c
     ${USER_ROOT}/3_device/motor/motor.c
@@ -71,7 +78,11 @@ set(USER_INCLUDE_DIRS
     ${USER_ROOT}/5_common/algorithm/mecanum
     ${USER_ROOT}/5_common/filter
     ${USER_ROOT}/6_middleware/freertos_cli
-    ${USER_ROOT}/3_driver/can
+    ${USER_ROOT}/6_middleware/systemview/Config
+    ${USER_ROOT}/6_middleware/systemview/RTT
+    ${USER_ROOT}/6_middleware/systemview/SYSVIEW
+    ${USER_ROOT}/6_middleware/systemview/FreeRTOS11
+    ${USER_ROOT}/8_driver/can
     ${USER_ROOT}/3_device
     ${USER_ROOT}/3_device/motor
     ${USER_ROOT}/3_device/imu

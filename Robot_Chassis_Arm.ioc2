@@ -2355,31 +2355,31 @@ solution:
     - pack: STMicroelectronics::syscalls@2.0.0
 """
 "File: STM32C593RGT6_project/.settings/hw-composition.store.json" = """
-{\r\r\r\r
-  "name": "STM32C593RGT6_project",\r\r\r\r
-  "boards": [\r\r\r\r
-    {\r\r\r\r
-      "type": "VIRTUAL",\r\r\r\r
-      "mcuUID": "STMicroelectronics.stm32c5xx_dfp.2.1.0$STMicroelectronics:13::STM32C593RGT6",\r\r\r\r
-      "uid": "5bc36631-0504-453f-9dd1-b183bd7a9c7f"\r\r\r\r
-    }\r\r\r\r
-  ],\r\r\r\r
-  "version": 3,\r\r\r\r
-  "constraints": []\r\r\r\r
+{\r\r\r\r\r
+  "name": "STM32C593RGT6_project",\r\r\r\r\r
+  "boards": [\r\r\r\r\r
+    {\r\r\r\r\r
+      "type": "VIRTUAL",\r\r\r\r\r
+      "mcuUID": "STMicroelectronics.stm32c5xx_dfp.2.1.0$STMicroelectronics:13::STM32C593RGT6",\r\r\r\r\r
+      "uid": "5bc36631-0504-453f-9dd1-b183bd7a9c7f"\r\r\r\r\r
+    }\r\r\r\r\r
+  ],\r\r\r\r\r
+  "version": 3,\r\r\r\r\r
+  "constraints": []\r\r\r\r\r
 }"""
 "File: STM32C593RGT6_project/STM32C593RGT6_project.hw" = '""'
 "File: STM32C593RGT6_project/project.cube" = """
-{\r\r\r\r
-  "traits": [\r\r\r\r
-    {\r\r\r\r
-      "files": [\r\r\r\r
-        "STM32C593RGT6_project.hw"\r\r\r\r
-      ],\r\r\r\r
-      "name": "hardware",\r\r\r\r
-      "id": "bf7717e6-07f3-4848-a074-f936711d9523"\r\r\r\r
-    }\r\r\r\r
-  ],\r\r\r\r
-  "children": []\r\r\r\r
+{\r\r\r\r\r
+  "traits": [\r\r\r\r\r
+    {\r\r\r\r\r
+      "files": [\r\r\r\r\r
+        "STM32C593RGT6_project.hw"\r\r\r\r\r
+      ],\r\r\r\r\r
+      "name": "hardware",\r\r\r\r\r
+      "id": "bf7717e6-07f3-4848-a074-f936711d9523"\r\r\r\r\r
+    }\r\r\r\r\r
+  ],\r\r\r\r\r
+  "children": []\r\r\r\r\r
 }"""
 "File: project.cube" = """
 {
@@ -3912,9 +3912,18 @@ solution:
                 "tx_fifo_queue_mode": "FIFO",
                 "frame_filters": {
                   "std_filters_nbr": 0,
-                  "ext_filters_nbr": 0,
+                  "ext_filters_nbr": 1,
                   "filter_standard": [],
-                  "filter_extended": [],
+                  "filter_extended": [
+                    {
+                      "configure": true,
+                      "_foreignKey": "Extended filter0",
+                      "filter_config": "TO_RX_FIFO_0",
+                      "filter_id1": 0,
+                      "filter_id2": 536870911,
+                      "filter_type": "CLASSIC"
+                    }
+                  ],
                   "global_filter_config": {
                     "acceptance_non_matching_std": "TO_RX_FIFO_0",
                     "acceptance_non_matching_ext": "TO_RX_FIFO_0",
@@ -4125,9 +4134,18 @@ solution:
                 "tx_fifo_queue_mode": "FIFO",
                 "frame_filters": {
                   "std_filters_nbr": 0,
-                  "ext_filters_nbr": 0,
+                  "ext_filters_nbr": 1,
                   "filter_standard": [],
-                  "filter_extended": [],
+                  "filter_extended": [
+                    {
+                      "configure": true,
+                      "_foreignKey": "Extended filter0",
+                      "filter_config": "TO_RX_FIFO_0",
+                      "filter_id1": 0,
+                      "filter_id2": 536870911,
+                      "filter_type": "CLASSIC"
+                    }
+                  ],
                   "global_filter_config": {
                     "acceptance_non_matching_std": "TO_RX_FIFO_0",
                     "acceptance_non_matching_ext": "TO_RX_FIFO_0",
@@ -5089,7 +5107,7 @@ solution:
                       "record_stack_high_address": false,
                       "number_of_thread_local_storage_pointers": 5,
                       "provide_static_memory": true,
-                      "use_trace_facility": false
+                      "use_trace_facility": true
                     },
                     "fpu_mode": true,
                     "mpu_mode": false
@@ -5127,7 +5145,7 @@ solution:
                       "xTaskResumeFromISR": true,
                       "uxTaskGetStackHighWaterMark": true,
                       "uxTaskGetStackHighWaterMark2": false,
-                      "xTaskGetIdleTaskHandle": false,
+                      "xTaskGetIdleTaskHandle": true,
                       "xTaskGetCurrentTaskHandle": true,
                       "eTaskGetState": true,
                       "xTaskAbortDelay": false,
@@ -6268,6 +6286,6 @@ project:
 }"""
 
 ["Project Description"]
-workingAreaId = "14621e30-59bf-4aa4-b990-0b7eb968e67a"
+workingAreaId = "ddadd6a0-f468-4627-8d6b-17c968cd7eea"
 version = "1"
 mx2Version = "1.2.0"

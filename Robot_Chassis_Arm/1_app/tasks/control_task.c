@@ -120,8 +120,8 @@ static void control_task_entry(void *arg) {
 	(void)arg;
 
 	/* 1：注册命令订阅者；失败则删除本任务 */
-	if (PubSub_Subscribe(&g_motion_topic, &s_motion_sub, 1U, PUBSUB_LATEST, s_motion_buf,
-	                     sizeof(s_motion_buf)) != PUBSUB_OK) {
+	if (PubSub_Subscribe(Topics_Get(TOPIC_ID_MOTION_CMD), &s_motion_sub, 1U, PUBSUB_LATEST,
+	                     s_motion_buf, sizeof(s_motion_buf)) != PUBSUB_OK) {
 		vTaskDelete(NULL);
 		return;
 	}
@@ -190,7 +190,8 @@ static void control_task_entry(void *arg) {
 		(void)ChassisOdometry_Request_Next();
 
 		/* 7：发布位姿给 command_task */
-		PubSub_Publish(&g_feedback_topic, &pose, pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
+		PubSub_Publish(Topics_Get(TOPIC_ID_FEEDBACK), &pose,
+		               pdMS_TO_TICKS(APP_PUBLISH_LOCK_WAIT_MS));
 
 		/* 8：按固定周期阻塞到下一拍 */
 		vTaskDelayUntil(&last_wake, pdMS_TO_TICKS(APP_CONTROL_PERIOD_MS));
@@ -205,8 +206,8 @@ error_code_m ControlTask_Init(void) {
 	BaseType_t ok;
 
 	/* 1：反馈 Topic 由生产者 control_task 初始化；仿真复位先 deinit 清理旧锁与订阅表 */
-	PubSub_Topic_Deinit(&g_feedback_topic);
-	if (PubSub_Topic_Init(&g_feedback_topic, sizeof(MecanumPose_t)) != PUBSUB_OK) {
+	PubSub_Topic_Deinit(Topics_Get(TOPIC_ID_FEEDBACK));
+	if (PubSub_Topic_Init(Topics_Get(TOPIC_ID_FEEDBACK), sizeof(MecanumPose_t)) != PUBSUB_OK) {
 		return ERR_FAIL;
 	}
 
